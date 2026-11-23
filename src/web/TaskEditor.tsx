@@ -6,9 +6,10 @@ import { useActions } from './actions.tsx';
 import { dateTime, plural, relativeDay, shortDate } from './format.ts';
 import type { Model } from './model.ts';
 import { CheckButton, StarButton } from './TaskRow.tsx';
+import { ReviewEvery } from './ReviewEvery.tsx';
 import { TaskPicker } from './TaskPicker.tsx';
 
-const DEFAULT_REVIEW_DAYS = 7;
+export const DEFAULT_REVIEW_DAYS = 7;
 
 /** What the editor should put the cursor on when it opens, e.g. after a keyboard shortcut. */
 export type EditorIntent = 'none' | 'title' | 'waiting' | 'blocker' | 'then' | 'list' | 'delete';
@@ -32,17 +33,17 @@ const WaitingFields = ({ view, onCancel, focusNonce }: { view: TaskView; onCance
   const actions = useActions();
   const current = view.task.state.kind === 'waiting' ? view.task.state : null;
   const [waitingFor, setWaitingFor] = useState(current?.waitingFor ?? '');
-  const [days, setDays] = useState(String(current?.reviewEveryDays ?? DEFAULT_REVIEW_DAYS));
-  const parsedDays = Number(days);
-  const valid = waitingFor.trim() !== '' && Number.isInteger(parsedDays) && parsedDays >= 1 && parsedDays <= 365;
-  const changed = current === null || current.waitingFor !== waitingFor.trim() || current.reviewEveryDays !== parsedDays;
+  const [days, setDays] = useState(current?.reviewEveryDays ?? DEFAULT_REVIEW_DAYS);
+  const valid = waitingFor.trim() !== '';
 
-  const save = () => {
-    if (valid && changed) actions.setWaiting.mutate({ id: view.task.id, waitingFor: waitingFor.trim(), reviewEveryDays: parsedDays });
+  const save = (reviewEveryDays: number = days) => {
+    const changed = current === null || current.waitingFor !== waitingFor.trim() || current.reviewEveryDays !== reviewEveryDays;
+    if (valid && changed) actions.setWaiting.mutate({ id: view.task.id, waitingFor: waitingFor.trim(), reviewEveryDays });
   };
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter') save();
   };
+
   const due = view.status.kind === 'waiting' && view.status.reviewDue;
   const waitingInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -62,31 +63,31 @@ const WaitingFields = ({ view, onCancel, focusNonce }: { view: TaskView; onCance
           value={waitingFor}
           onChange={(e) => setWaitingFor(e.target.value)}
           onKeyDown={onKey}
-          onBlur={current === null ? undefined : save}
+          onBlur={current === null ? undefined : () => save()}
         />
       </div>
-      <label className="field-label" htmlFor={`rd-${view.task.id}`}>Review every</label>
+      <label className="field-label" htmlFor={`rd-${view.task.id}`}>Review</label>
       <div className="field-value">
-        <input
+        <ReviewEvery
           id={`rd-${view.task.id}`}
-          className="text-input days num"
-          inputMode="numeric"
-          value={days}
-          onChange={(e) => setDays(e.target.value.replace(/\D/g, ''))}
-          onKeyDown={onKey}
-          onBlur={current === null ? undefined : save}
+          days={days}
+          commit={current === null ? 'onEveryChange' : 'onBlur'}
+          {...(current === null ? { onKeyDown: onKey } : {})}
+          onChange={(next) => {
+            setDays(next);
+            if (current !== null) save(next);
+          }}
         />
-        <span className="inline-text">days</span>
         {current === null ? (
           <>
-            <button type="button" className="primary-button" disabled={!valid} onClick={save}>
+            <button type="button" className="primary-button" disabled={!valid} onClick={() => save()}>
               Start waiting
             </button>
             <button type="button" className="link-button" onClick={onCancel}>Cancel</button>
           </>
         ) : (
           <span className="inline-text num">
-            · next review {relativeDay(current.nextReviewAt)} ({shortDate(current.nextReviewAt)})
+            next review {relativeDay(current.nextReviewAt)} ({shortDate(current.nextReviewAt)})
           </span>
         )}
       </div>

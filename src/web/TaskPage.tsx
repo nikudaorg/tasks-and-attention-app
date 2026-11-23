@@ -13,7 +13,8 @@ import {
   type Model,
   type Route,
 } from './model.ts';
-import { TaskEditor, type EditorFocus } from './TaskEditor.tsx';
+import { DEFAULT_REVIEW_DAYS, TaskEditor, type EditorFocus } from './TaskEditor.tsx';
+import { ReviewEvery } from './ReviewEvery.tsx';
 import { TaskRow } from './TaskRow.tsx';
 
 type Section = { readonly key: string; readonly title: string | null; readonly tone?: 'due'; readonly tasks: readonly TaskView[] };
@@ -85,6 +86,7 @@ const QuickAdd = ({ mode }: { mode: QuickAddMode }) => {
   const actions = useActions();
   const [title, setTitle] = useState('');
   const [waitingFor, setWaitingFor] = useState('');
+  const [reviewEveryDays, setReviewEveryDays] = useState(DEFAULT_REVIEW_DAYS);
   const input = useRef<HTMLInputElement>(null);
   const waitingInput = useRef<HTMLInputElement>(null);
 
@@ -96,7 +98,7 @@ const QuickAdd = ({ mode }: { mode: QuickAddMode }) => {
         waitingInput.current?.focus();
         return;
       }
-      actions.createTask.mutate({ title: t, waiting: { waitingFor: waitingFor.trim(), reviewEveryDays: 7 } });
+      actions.createTask.mutate({ title: t, waiting: { waitingFor: waitingFor.trim(), reviewEveryDays } });
       setWaitingFor('');
     } else {
       actions.createTask.mutate({
@@ -134,6 +136,9 @@ const QuickAdd = ({ mode }: { mode: QuickAddMode }) => {
           onChange={(e) => setWaitingFor(e.target.value)}
           onKeyDown={onKey}
         />
+      )}
+      {mode.kind === 'waiting' && (
+        <ReviewEvery id="quick-add-review" days={reviewEveryDays} commit="onEveryChange" onChange={setReviewEveryDays} onKeyDown={onKey} />
       )}
       <span className="hint"><kbd>N</kbd> new · <kbd>↵</kbd> add · <kbd>?</kbd> shortcuts</span>
     </div>
