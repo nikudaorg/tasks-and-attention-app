@@ -1,19 +1,31 @@
 import { z } from 'zod';
 import type { TaskStatus } from './logic.ts';
-import type { Task } from './schema.ts';
+import type { Task, Timestamp } from './schema.ts';
 
 export const taskViewNames = ['focus', 'next', 'waiting', 'blocked', 'done'] as const;
 export const taskViewNameSchema = z.enum(taskViewNames);
 export type TaskViewName = z.infer<typeof taskViewNameSchema>;
 
 /**
- * Which built-in view a task appears in. Focus holds starred unfinished tasks
- * plus waiting tasks that are due for review, so nothing waiting is forgotten.
+ * The moment a view is computed for. `horizon` is where Focus stops looking ahead
+ * for scheduled tasks: the end of the viewer's day in the UI, 24 hours ahead for agents.
  */
-export const inView = (view: TaskViewName, task: Task, status: TaskStatus): boolean => {
+export type ViewClock = { readonly now: Timestamp; readonly horizon: Timestamp };
+
+/**
+ * Which built-in view a task appears in. Focus holds what needs attention now:
+ * unfinished tasks scheduled before the horizon (including missed ones), waiting
+ * tasks due for review, and starred tasks.
+ */
+export const inView = (view: TaskViewName, task: Task, status: TaskStatus, clock: ViewClock): boolean => {
   switch (view) {
     case 'focus':
-      return (task.focused && status.kind !== 'done') || (status.kind === 'waiting' && status.reviewDue);
+      if (status.kind === 'done') return false;
+      return (
+        task.focused ||
+        (status.kind === 'waiting' && status.reviewDue) ||
+        (task.schedule !== null && task.schedule.start < clock.horizon)
+      );
     case 'next':
     case 'waiting':
     case 'blocked':

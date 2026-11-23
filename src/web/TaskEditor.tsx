@@ -7,12 +7,13 @@ import { dateTime, plural, relativeDay, shortDate } from './format.ts';
 import type { Model } from './model.ts';
 import { CheckButton, StarButton } from './TaskRow.tsx';
 import { intervalLength, ReviewEvery } from './ReviewEvery.tsx';
+import { WhenField } from './WhenField.tsx';
 import { TaskPicker } from './TaskPicker.tsx';
 
 export const DEFAULT_REVIEW_DAYS = 7;
 
 /** What the editor should put the cursor on when it opens, e.g. after a keyboard shortcut. */
-export type EditorIntent = 'none' | 'title' | 'waiting' | 'blocker' | 'then' | 'list' | 'delete';
+export type EditorIntent = 'none' | 'title' | 'when' | 'waiting' | 'blocker' | 'then' | 'list' | 'delete';
 
 /** An intent plus a counter, so pressing the same shortcut twice still re-focuses. */
 export type EditorFocus = { readonly intent: EditorIntent; readonly nonce: number };
@@ -173,12 +174,16 @@ export const TaskEditor = ({
   const deleteButton = useRef<HTMLButtonElement>(null);
   const [pickerNonce, setPickerNonce] = useState(0);
   const [waitingNonce, setWaitingNonce] = useState(0);
+  const [whenNonce, setWhenNonce] = useState(0);
   useEffect(() => {
     switch (focus.intent) {
       case 'none':
         return;
       case 'title':
         titleInput.current?.select();
+        return;
+      case 'when':
+        setWhenNonce(focus.nonce);
         return;
       case 'waiting':
         setStartWaiting(true);
@@ -279,6 +284,11 @@ export const TaskEditor = ({
               </button>
             </div>
             {status.kind === 'blocked' && <span className="pill blocked">Blocked by {plural(status.by.length, 'unfinished task')}</span>}
+          </div>
+
+          <label className="field-label" htmlFor={`when-${task.id}`}>When</label>
+          <div className="field-value">
+            <WhenField id={`when-${task.id}`} view={view} focusNonce={whenNonce} />
           </div>
 
           {showWaiting && (

@@ -104,6 +104,7 @@ export const createService = (store: Store, clock: () => Date) => {
       listId: input.listId ?? null,
       blockedBy: blockers.blockedBy,
       focused: input.focused ?? false,
+      schedule: input.schedule ?? null,
       createdAt: at,
       updatedAt: at,
     };
@@ -194,9 +195,16 @@ export const createService = (store: Store, clock: () => Date) => {
           ...(input.notes === undefined ? {} : { notes: input.notes }),
           ...(input.listId === undefined ? {} : { listId: input.listId }),
           ...(input.focused === undefined ? {} : { focused: input.focused }),
+          ...(input.schedule === undefined ? {} : { schedule: input.schedule }),
           ...(blockers === null ? {} : { blockedBy: blockers.blockedBy }),
         });
-        return commit(`Edited ${quote(next.title)}`, next);
+        const onlySchedule = Object.keys(input).every((key) => key === 'id' || key === 'schedule');
+        const summary = !onlySchedule
+          ? `Edited ${quote(next.title)}`
+          : next.schedule === null
+            ? `Unscheduled ${quote(next.title)}`
+            : `Scheduled ${quote(next.title)}`;
+        return commit(summary, next);
       }),
 
     completeTask: (source: ChangeSource, id: TaskId) =>

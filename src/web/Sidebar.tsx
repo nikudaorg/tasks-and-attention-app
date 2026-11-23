@@ -2,7 +2,8 @@ import { Check, History, Keyboard, LogOut, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { listColors, taskViewNames, type TaskViewName } from '../domain/index.ts';
 import { useActions } from './actions.tsx';
-import { inViewOf, reviewDue, routeHref, type Model, type Route } from './model.ts';
+import { inViewOf, reviewDue, routeHref, slotState, type Model, type Route } from './model.ts';
+import { useClock } from './clock.tsx';
 import { viewMeta } from './TaskPage.tsx';
 
 const isCurrent = (route: Route, target: Route): boolean =>
@@ -12,8 +13,16 @@ const isCurrent = (route: Route, target: Route): boolean =>
 
 /** Counts follow Nirvana: only lists that need attention shout; the rest stay quiet. */
 const ViewCount = ({ view, model }: { view: TaskViewName; model: Model }) => {
+  const { view: clock } = useClock();
   if (view === 'done') return null;
-  const count = model.views.filter(inViewOf(view)).length;
+  const count = model.views.filter(inViewOf(view, clock)).length;
+  if (view === 'focus' && model.views.some((v) => v.status.kind !== 'done' && slotState(v, clock.now) === 'now')) {
+    return (
+      <span className="badge now num" title="Something is scheduled right now">
+        <span className="live-dot small" aria-hidden="true" /> {count}
+      </span>
+    );
+  }
   if (view === 'waiting') {
     const due = model.views.filter(reviewDue).length;
     if (due > 0) return <span className="badge attention num" title={`${due} due for review`}>{due}</span>;

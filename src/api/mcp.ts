@@ -11,6 +11,7 @@ const buildServer = (service: Service, agentName: string | null): McpServer => {
       instructions:
         'A personal GTD-style task list. Tasks are open, waiting (on something outside, with a review interval) or done. ' +
         'An open task with unfinished blockers is blocked; otherwise it is "next". Functional lists group tasks by context. ' +
+        'Tasks can be scheduled into a time slot (`schedule: {start, minutes}`); send times with the user\'s UTC offset. ' +
         'Every change you make is recorded and can be undone by the owner.',
     },
   );

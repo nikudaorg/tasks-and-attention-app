@@ -1,5 +1,16 @@
 import { useEffect, useState } from 'react';
-import { inView, taskViewNames, type List, type ListId, type TaskId, type TaskViewName } from '../domain/index.ts';
+import {
+  inView,
+  scheduleState,
+  taskViewNames,
+  type List,
+  type ListId,
+  type ScheduleState,
+  type TaskId,
+  type TaskViewName,
+  type Timestamp,
+  type ViewClock,
+} from '../domain/index.ts';
 import type { TaskView } from '../service/index.ts';
 
 export type Route =
@@ -12,7 +23,7 @@ const parseRoute = (hash: string): Route => {
   if (first === 'history') return { kind: 'history' };
   if (first === 'list' && second !== undefined && second !== '') return { kind: 'list', id: second as ListId };
   const view = taskViewNames.find((v) => v === first);
-  return { kind: 'view', view: view ?? 'next' };
+  return { kind: 'view', view: view ?? 'focus' };
 };
 
 export const routeHref = (route: Route): string => {
@@ -50,7 +61,15 @@ export const buildModel = (views: readonly TaskView[], lists: readonly List[]): 
   listsById: new Map(lists.map((l) => [l.id, l])),
 });
 
-export const inViewOf = (view: TaskViewName) => (v: TaskView): boolean => inView(view, v.task, v.status);
+export const inViewOf = (view: TaskViewName, clock: ViewClock) => (v: TaskView): boolean =>
+  inView(view, v.task, v.status, clock);
+
+/** Where the task's time slot stands right now; `null` when it is not scheduled. */
+export const slotState = (v: TaskView, now: Timestamp): ScheduleState | null =>
+  v.task.schedule === null ? null : scheduleState(v.task.schedule, now);
+
+export const byScheduleStart = (a: TaskView, b: TaskView): number =>
+  (a.task.schedule?.start ?? '').localeCompare(b.task.schedule?.start ?? '');
 
 export const reviewDue = (v: TaskView): boolean => v.status.kind === 'waiting' && v.status.reviewDue;
 

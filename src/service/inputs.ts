@@ -5,10 +5,24 @@ import {
   listSchema,
   notesSchema,
   reviewEveryDaysSchema,
+  scheduleMinutesSchema,
   taskIdSchema,
+  timestampSchema,
   titleSchema,
   waitingForSchema,
 } from '../domain/index.ts';
+
+/** A schedule as callers send it: any ISO time with an offset, stored as UTC. */
+const scheduleInput = z
+  .object({
+    start: z.iso
+      .datetime({ offset: true })
+      .transform((iso) => new Date(iso).toISOString())
+      .pipe(timestampSchema)
+      .describe('When the task starts, ISO 8601 with an offset, e.g. "2026-11-24T15:00:00+04:00".'),
+    minutes: scheduleMinutesSchema.describe('How long the slot lasts, in minutes (5 to 1440).'),
+  })
+  .describe('A time slot the task is planned for.');
 
 const waitingFields = {
   waitingFor: waitingForSchema.describe('Who or what the task is waiting on, e.g. "Reply from Anna".'),
@@ -22,6 +36,7 @@ export const createTaskInput = z.object({
   blockedBy: z.array(taskIdSchema).optional().describe('Ids of tasks that must be completed first.'),
   focused: z.boolean().optional().describe('Star the task so it shows in Focus.'),
   waiting: z.object(waitingFields).optional().describe('Create the task already waiting on something.'),
+  schedule: scheduleInput.optional().describe('Plan the task for a time slot. Omit for unscheduled.'),
 });
 export type CreateTaskInput = z.infer<typeof createTaskInput>;
 
@@ -32,6 +47,7 @@ export const updateTaskInput = z.object({
   listId: listIdSchema.nullable().optional().describe('`null` removes the task from its list.'),
   blockedBy: z.array(taskIdSchema).optional().describe('Replaces the full set of blockers.'),
   focused: z.boolean().optional(),
+  schedule: scheduleInput.nullable().optional().describe('A new time slot; `null` unschedules the task.'),
 });
 export type UpdateTaskInput = z.infer<typeof updateTaskInput>;
 

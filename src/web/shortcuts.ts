@@ -23,6 +23,7 @@ export const shortcuts = [
   { id: 'close', group: 'Selected task', keys: ['Escape'], label: 'Close the task / clear selection' },
   { id: 'complete', group: 'Selected task', keys: ['x'], label: 'Mark done (or reopen)' },
   { id: 'star', group: 'Selected task', keys: ['s'], label: 'Star / unstar (Focus)' },
+  { id: 'schedule', group: 'Selected task', keys: ['d'], label: 'Schedule for a time (type “15:00”, “tomorrow 9:30 1h”…)' },
   { id: 'waiting', group: 'Selected task', keys: ['w'], label: 'Mark as waiting for…' },
   { id: 'reviewed', group: 'Selected task', keys: ['r'], label: 'Still waiting: review again later' },
   { id: 'blocker', group: 'Selected task', keys: ['b'], label: 'Add a blocker' },

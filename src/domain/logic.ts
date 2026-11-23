@@ -1,4 +1,13 @@
-import type { Change, EntityDiff, List, ListId, Snapshot, Task, TaskId, Timestamp } from './schema.ts';
+import type { Change, EntityDiff, List, ListId, Schedule, Snapshot, Task, TaskId, Timestamp } from './schema.ts';
+
+export type ScheduleState = 'upcoming' | 'now' | 'over';
+
+export const scheduleEnd = (schedule: Schedule): Timestamp =>
+  new Date(new Date(schedule.start).getTime() + schedule.minutes * 60_000).toISOString() as Timestamp;
+
+/** Where `now` falls relative to the slot: before it, inside it, or after it. */
+export const scheduleState = (schedule: Schedule, now: Timestamp): ScheduleState =>
+  now < schedule.start ? 'upcoming' : now < scheduleEnd(schedule) ? 'now' : 'over';
 
 export type TaskStatus =
   | { readonly kind: 'next' }

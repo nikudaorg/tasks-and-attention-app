@@ -1,5 +1,14 @@
 import { z } from 'zod';
-import { inView, listIdSchema, taskViewNameSchema, type ChangeSource, type Task } from '../domain/index.ts';
+import {
+  inView,
+  listIdSchema,
+  scheduleState,
+  taskViewNameSchema,
+  toTimestamp,
+  type ChangeSource,
+  type Task,
+  type ViewClock,
+} from '../domain/index.ts';
 import {
   addNextStepInput,
   createListInput,
@@ -12,8 +21,19 @@ import {
 } from '../service/index.ts';
 import { toOutcome, type Outcome } from './results.ts';
 
+/** Agents have no local day, so Focus looks 24 hours ahead for them. */
+const agentClock = (): ViewClock => {
+  const now = new Date();
+  return { now: toTimestamp(now), horizon: toTimestamp(new Date(now.getTime() + 24 * 60 * 60 * 1000)) };
+};
+
 /** The task as agents see it: one flat object with its derived status. */
-const agentTask = (view: TaskView) => ({ ...view.task, status: view.status, blocks: view.blocks });
+const agentTask = (view: TaskView) => ({
+  ...view.task,
+  status: view.status,
+  blocks: view.blocks,
+  scheduleState: view.task.schedule === null ? null : scheduleState(view.task.schedule, toTimestamp(new Date())),
+});
 
 type AgentOperation<S extends z.ZodObject> = {
   readonly description: string;
@@ -41,14 +61,16 @@ export const agentOperations = {
   list_tasks: operation({
     description:
       'List tasks. `view` narrows to one built-in view: focus (starred, plus waiting tasks due for review), ' +
-      'next (open and not blocked), waiting, blocked (open with unfinished blockers), done. Omit `view` for all tasks.',
+      'next (open and not blocked), waiting, blocked (open with unfinished blockers), done. Omit `view` for all tasks. ' +
+      'Focus also includes unfinished tasks scheduled to start within the next 24 hours, or earlier and not done yet. ' +
+      'Each task has `scheduleState`: upcoming, now (its slot is running) or over, or null when unscheduled.',
     input: z.object({ view: taskViewNameSchema.optional(), listId: listIdSchema.optional() }),
     readOnly: true,
     run: (service, _source, input) =>
       ok(
         service
           .tasks()
-          .filter((v) => input.view === undefined || inView(input.view, v.task, v.status))
+          .filter((v) => input.view === undefined || inView(input.view, v.task, v.status, agentClock()))
           .filter((v) => input.listId === undefined || v.task.listId === input.listId)
           .map(agentTask),
       ),

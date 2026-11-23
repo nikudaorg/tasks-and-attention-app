@@ -32,6 +32,15 @@ export const taskStateSchema = z.discriminatedUnion('kind', [
 ]);
 export type TaskState = z.infer<typeof taskStateSchema>;
 
+export const scheduleMinutesSchema = z.number().int().min(5).max(24 * 60);
+
+/** A time slot the task is planned for. */
+export const scheduleSchema = z.object({
+  start: timestampSchema,
+  minutes: scheduleMinutesSchema,
+});
+export type Schedule = Readonly<z.infer<typeof scheduleSchema>>;
+
 export const taskSchema = z.object({
   id: taskIdSchema,
   title: titleSchema,
@@ -42,6 +51,11 @@ export const taskSchema = z.object({
   /** Tasks that must be done before this one can be done. */
   blockedBy: z.array(taskIdSchema).readonly(),
   focused: z.boolean(),
+  /**
+   * `null`: not scheduled. Tasks stored before scheduling existed have no field;
+   * they read as unscheduled.
+   */
+  schedule: scheduleSchema.nullable().default(null),
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
 });

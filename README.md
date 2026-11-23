@@ -8,7 +8,8 @@ A personal GTD-style task manager, inspired by NirvanaHQ but simpler. Self-hoste
 - **Waiting**: tasks waiting on someone or something. Each has a review interval you type when you create it: `3`, `3d`, `2w` or `1m` (`↑`/`↓` step through common values). Set it in the Waiting page's quick add, or press `w` on any task. When the review comes due, the task shows up in Focus and the sidebar badge turns amber. "Still waiting" pushes the next review one interval ahead.
 - **Blocked**: open tasks whose blockers (other tasks) aren't done yet. Blocking is a graph, so you can build sequences ("Then…" in the task editor) or depend on several tasks at once. Cycles are rejected.
 - **Lists** (e.g. "Buy", "Calls"): group tasks by context. A list says nothing about order; each task in it keeps its own blockers.
-- **Focus**: starred tasks, plus waiting tasks due for review.
+- **Scheduled time**: give any task a time slot by typing it: `15:00`, `tomorrow 9:30 1h`, `fri 14-15:30`, `28.11 10:00 45m`, `nov 28 3pm`, `in 2h`, `now`. Times use `:`, dates use `.` (day.month), and a slot without a length lasts 30 minutes. In quick add, end the title with `@ <time>` (e.g. `Call the bank @ tomorrow 10:00`); on a task, press `d` or use the **When** field.
+- **Focus** (the home page): a highlighted card for whatever is scheduled right now, with time left, then tasks whose slot was **missed**, the rest of **today**, waiting tasks **due for review**, and **starred** tasks. When nothing is running it says so and shows what's up next.
 - **History**: every change from the UI or an agent, with a diff. "Restore to here" puts everything back as it was right after that change. The restore is recorded as a new change, so nothing is erased and you can undo the restore the same way. Agents can't see or use history.
 
 ## Keyboard shortcuts
@@ -24,6 +25,7 @@ Press `?` in the app for the full list.
 | `Enter` / `o` | Open or close the selected task |
 | `x` | Done (or reopen) |
 | `s` | Star (Focus) |
+| `d` | Schedule: jump to the When field |
 | `w` | Mark waiting: opens the "Waiting for" field |
 | `r` | Still waiting: push the next review one interval ahead |
 | `b` | Add a blocker |

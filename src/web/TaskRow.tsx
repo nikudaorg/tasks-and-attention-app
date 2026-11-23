@@ -1,4 +1,7 @@
-import { Check, Hourglass, Link2, StickyNote, Star } from 'lucide-react';
+import { CalendarClock, Check, Hourglass, Link2, StickyNote, Star } from 'lucide-react';
+import { scheduleEnd, scheduleState } from '../domain/index.ts';
+import { useClock } from './clock.tsx';
+import { dayLabel, formatSlot, humanMinutes, minutesBetween } from './when.ts';
 import type { TaskView } from '../service/index.ts';
 import { useActions } from './actions.tsx';
 import { relativeDay, shortDate } from './format.ts';
@@ -49,7 +52,7 @@ export const ListPill = ({ listId, model }: { listId: TaskView['task']['listId']
   );
 };
 
-const StatusPill = ({ view, model }: { view: TaskView; model: Model }) => {
+export const StatusPill = ({ view, model }: { view: TaskView; model: Model }) => {
   const { status, task } = view;
   switch (status.kind) {
     case 'next':
@@ -80,6 +83,40 @@ const StatusPill = ({ view, model }: { view: TaskView; model: Model }) => {
   }
 };
 
+/** When the task is planned: running now, coming up, or missed. Hidden once the task is done. */
+export const SchedulePill = ({ view }: { view: TaskView }) => {
+  const { now, view: clock } = useClock();
+  const schedule = view.task.schedule;
+  if (schedule === null || view.status.kind === 'done') return null;
+  const start = new Date(schedule.start);
+  const label = formatSlot(start, schedule.minutes, now).replace(/^Today /, '');
+  switch (scheduleState(schedule, clock.now)) {
+    case 'now': {
+      const left = Math.max(minutesBetween(now, new Date(scheduleEnd(schedule))), 0);
+      return (
+        <span className="pill sched-now" title={label}>
+          <span className="live-dot small" aria-hidden="true" /> Now · {humanMinutes(left)} left
+        </span>
+      );
+    }
+    case 'upcoming': {
+      const until = minutesBetween(now, start);
+      return (
+        <span className="pill sched" title={formatSlot(start, schedule.minutes, now)}>
+          <CalendarClock size={12} /> {label}
+          {until <= 120 ? ` · in ${humanMinutes(Math.max(until, 1))}` : ''}
+        </span>
+      );
+    }
+    case 'over':
+      return (
+        <span className="pill sched-missed" title={`Missed: ${formatSlot(start, schedule.minutes, now)}`}>
+          <CalendarClock size={12} /> Missed · {dayLabel(start, now).replace(/^Today$/, 'today')} {start.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
+        </span>
+      );
+  }
+};
+
 export const TaskRow = ({
   view,
   model,
@@ -94,10 +131,14 @@ export const TaskRow = ({
   onOpen: () => void;
 }) => {
   const actions = useActions();
+  const { view: clock } = useClock();
   const { task, status } = view;
   const due = status.kind === 'waiting' && status.reviewDue;
   return (
-    <li className={`row is-${status.kind}${selected ? ' is-selected' : ''}`} data-task-id={task.id} aria-current={selected ? 'true' : undefined}>
+    <li
+      className={`row is-${status.kind}${selected ? ' is-selected' : ''}${
+        task.schedule !== null && status.kind !== 'done' && scheduleState(task.schedule, clock.now) === 'now' ? ' is-now' : ''
+      }`} data-task-id={task.id} aria-current={selected ? 'true' : undefined}>
       <CheckButton view={view} />
       <StarButton view={view} />
       <button type="button" className="title" onClick={onOpen} aria-expanded={false}>
@@ -109,6 +150,7 @@ export const TaskRow = ({
             <StickyNote size={14} />
           </span>
         )}
+        <SchedulePill view={view} />
         <StatusPill view={view} model={model} />
         {showList && <ListPill listId={task.listId} model={model} />}
         {due && (

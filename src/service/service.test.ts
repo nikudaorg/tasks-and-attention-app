@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { TaskId } from '../domain/index.ts';
+import { inView, scheduleState, taskSchema, type TaskId, type Timestamp } from '../domain/index.ts';
 import { createStore } from '../store/index.ts';
 import { createService } from './service.ts';
 
@@ -118,4 +118,35 @@ test('repeated undo walks back one change at a time, and history keeps everythin
   // A restore after undoing brings everything back.
   service.restore({ toChangeId: 3 });
   assert.deepEqual(titles(), ['One', 'Two edited']);
+});
+
+test('scheduled tasks know whether their slot is upcoming, running or over, and show in Focus', () => {
+  const { service, advanceDays } = setup();
+  const start = '2026-01-01T12:00:00.000Z';
+  const task = created(service.createTask(ui, { title: 'Standup', schedule: { start: start as never, minutes: 30 } }));
+  const view = () => {
+    const found = service.task(task.id);
+    assert.equal(found.kind, 'found');
+    return found.kind === 'found' ? found.view : (undefined as never);
+  };
+  const s = view().task.schedule;
+  assert.ok(s !== null);
+  assert.equal(scheduleState(s, '2026-01-01T11:59:00.000Z' as Timestamp), 'upcoming');
+  assert.equal(scheduleState(s, '2026-01-01T12:10:00.000Z' as Timestamp), 'now');
+  assert.equal(scheduleState(s, '2026-01-01T12:30:00.000Z' as Timestamp), 'over');
+
+  const clock = { now: '2026-01-01T09:00:00.000Z' as Timestamp, horizon: '2026-01-01T23:59:59.000Z' as Timestamp };
+  assert.equal(inView('focus', view().task, view().status, clock), true);
+  const yesterday = { now: '2025-12-31T09:00:00.000Z' as Timestamp, horizon: '2025-12-31T23:59:59.000Z' as Timestamp };
+  assert.equal(inView('focus', view().task, view().status, yesterday), false);
+
+  service.updateTask(ui, { id: task.id, schedule: null });
+  assert.equal(view().task.schedule, null);
+  advanceDays(1);
+});
+
+test('tasks stored before scheduling existed read as unscheduled', () => {
+  const legacy = { id: 'a', title: 'Old', notes: '', state: { kind: 'open' }, listId: null, blockedBy: [], focused: false,
+    createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' };
+  assert.equal(taskSchema.parse(legacy).schedule, null);
 });

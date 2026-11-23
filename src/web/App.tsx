@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { Check, Menu } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { TaskId } from '../domain/index.ts';
+import type { TaskId, ViewClock } from '../domain/index.ts';
+import { ClockProvider, useClock } from './clock.tsx';
 import { ActionsProvider, useActions, useToast } from './actions.tsx';
 import { isUnauthorized, queryClient, tokenStore, trpc } from './client.ts';
 import { HistoryView } from './HistoryView.tsx';
@@ -44,12 +45,12 @@ const Login = ({ onSignedIn, failed }: { onSignedIn: () => void; failed: boolean
 };
 
 /** Whether the task is shown on the page for `route`. */
-const visibleOn = (route: Route, view: Parameters<ReturnType<typeof inViewOf>>[0]): boolean => {
+const visibleOn = (route: Route, view: TaskView, clock: ViewClock): boolean => {
   switch (route.kind) {
     case 'list':
       return view.task.listId === route.id;
     case 'view':
-      return inViewOf(route.view)(view);
+      return inViewOf(route.view, clock)(view);
     case 'history':
       return false;
   }
@@ -60,6 +61,7 @@ const visibleTaskIds = (): TaskId[] =>
 
 const Workspace = ({ onLogout }: { onLogout: () => void }) => {
   const route = useRoute();
+  const clock = useClock();
   const actions = useActions();
   const toast = useToast();
   const state = useQuery(trpc.state.queryOptions());
@@ -113,7 +115,7 @@ const Workspace = ({ onLogout }: { onLogout: () => void }) => {
     const view = model?.byId.get(id);
     if (view === undefined) return;
     open(id);
-    if (!visibleOn(route, view)) {
+    if (!visibleOn(route, view, clock.view)) {
       jumpingTo.current = id;
       location.hash = routeHref({ kind: 'view', view: view.status.kind });
     }
@@ -184,6 +186,7 @@ const Workspace = ({ onLogout }: { onLogout: () => void }) => {
               : toast('info', 'Only waiting tasks have reviews. Press W to mark this one as waiting.'),
           ),
           waiting: onSelected((v) => open(v.task.id, 'waiting')),
+          schedule: onSelected((v) => open(v.task.id, 'when')),
           blocker: onSelected((v) => open(v.task.id, 'blocker')),
           then: onSelected((v) => open(v.task.id, 'then')),
           list: onSelected((v) => open(v.task.id, 'list')),
@@ -244,7 +247,9 @@ export const App = () => {
   if (!signedIn) return <Login failed={failed} onSignedIn={() => { setFailed(false); setSignedIn(true); }} />;
   return (
     <ActionsProvider>
-      <Workspace onLogout={logout} />
+      <ClockProvider>
+        <Workspace onLogout={logout} />
+      </ClockProvider>
     </ActionsProvider>
   );
 };

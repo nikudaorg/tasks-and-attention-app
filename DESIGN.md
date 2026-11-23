@@ -36,6 +36,9 @@ List colours come from eight named swatches (`.c-blue` … `.c-slate`). Each def
 
 - **Row**: circle checkbox, star, title, then a meta cluster (notes mark, status pill, list pill). Waiting tasks that are due for review get inline "Still waiting" and "Not anymore" actions.
 - **Inline editor (the signature move)**: clicking a row expands it in place into a bordered, softly shadowed card. It holds the title, notes, a State segmented control (Open / Waiting / Done), an amber waiting panel, a list select, blocker chips with a search picker, "Blocks" chips, and a "Then" field that adds a dependent next step. Text saves when you leave the field, and Escape closes the card.
+- **Now card**: on Focus, a task whose slot is running becomes a card instead of a row: a deep blue panel (`#0c1828`) with a `--blue-line` border, a pulsing live dot and "Now · 14:00–15:00 · 20 min left", the title at 21px/700, and a 3px progress line along the bottom edge showing how much of the slot has passed. When nothing is running, a dashed strip says so and names what's up next. Elsewhere, a running task's row gets the same blue tint and a filled "Now · … left" pill; the sidebar's Focus badge turns blue with a live dot.
+- **Schedule pills**: upcoming slots are blue-tinted ("15:00–15:30 · in 40 min"), missed ones red-tinted ("Missed · Yesterday 23:23").
+- **Typed fields**: the review interval and the When field are plain text inputs that read what you type ("2w", "tomorrow 9:30 1h") and echo it back in words beside the field. Anything unreadable turns the field red with a short example. No dropdowns with a hidden "custom" option.
 - **Pills**: 20px tall and fully rounded. Tinted for passive state, filled for states that need attention.
 - **History rows**: time, source pill (You / agent name / Restore), summary, change number. Details and "Restore to here" appear on demand, and a restore needs an inline confirmation.
 
