@@ -1,5 +1,5 @@
-import { CalendarClock, Check, Hourglass, Link2, StickyNote, Star } from 'lucide-react';
-import { scheduleEnd, scheduleState } from '../domain/index.ts';
+import { CalendarClock, Check, CircleQuestionMark, Hourglass, Link2, StickyNote, Star } from 'lucide-react';
+import { scheduleEnd, scheduleState, type TaskId } from '../domain/index.ts';
 import { useClock } from './clock.tsx';
 import { dayLabel, formatSlot, humanMinutes, minutesBetween } from './when.ts';
 import type { TaskView } from '../service/index.ts';
@@ -83,7 +83,7 @@ export const StatusPill = ({ view, model }: { view: TaskView; model: Model }) =>
   }
 };
 
-/** When the task is planned: running now, coming up, or missed. Hidden once the task is done. */
+/** When the task is planned: running now, coming up, or past (asks whether it was done). Hidden once the task is done. */
 export const SchedulePill = ({ view }: { view: TaskView }) => {
   const { now, view: clock } = useClock();
   const schedule = view.task.schedule;
@@ -110,8 +110,8 @@ export const SchedulePill = ({ view }: { view: TaskView }) => {
     }
     case 'over':
       return (
-        <span className="pill sched-missed" title={`Missed: ${formatSlot(start, schedule.minutes, now)}`}>
-          <CalendarClock size={12} /> Missed · {dayLabel(start, now).replace(/^Today$/, 'today')} {start.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
+        <span className="pill sched-ask" title={`Planned for ${formatSlot(start, schedule.minutes, now)}`}>
+          <CircleQuestionMark size={12} /> Did you do it? · {dayLabel(start, now).replace(/^Today$/, 'today')} {start.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
         </span>
       );
   }
@@ -123,21 +123,24 @@ export const TaskRow = ({
   selected,
   showList,
   onOpen,
+  onReschedule,
 }: {
   view: TaskView;
   model: Model;
   selected: boolean;
   showList: boolean;
   onOpen: () => void;
+  onReschedule: (id: TaskId) => void;
 }) => {
   const actions = useActions();
   const { view: clock } = useClock();
   const { task, status } = view;
   const due = status.kind === 'waiting' && status.reviewDue;
+  const slot = task.schedule === null || status.kind === 'done' ? null : scheduleState(task.schedule, clock.now);
   return (
     <li
       className={`row is-${status.kind}${selected ? ' is-selected' : ''}${
-        task.schedule !== null && status.kind !== 'done' && scheduleState(task.schedule, clock.now) === 'now' ? ' is-now' : ''
+        slot === 'now' ? ' is-now' : ''
       }`} data-task-id={task.id} aria-current={selected ? 'true' : undefined}>
       <CheckButton view={view} />
       <StarButton view={view} />
@@ -152,6 +155,16 @@ export const TaskRow = ({
             </span>
           )}
           <SchedulePill view={view} />
+          {slot === 'over' && (
+            <span className="row-actions">
+              <button type="button" className="mini-button" title={`Yes, mark it done (${hint('complete')})`} onClick={() => actions.completeTask.mutate({ id: task.id })}>
+                Yes
+              </button>
+              <button type="button" className="mini-button" title={`Not yet: pick another time (${hint('schedule')})`} onClick={() => onReschedule(task.id)}>
+                Not yet
+              </button>
+            </span>
+          )}
           <StatusPill view={view} model={model} />
           {showList && <ListPill listId={task.listId} model={model} />}
           {due && (

@@ -1,4 +1,4 @@
-import { AlertCircle, ArrowRightCircle, CalendarClock, CircleCheck, Clock3, Hourglass, Inbox, Link2, Pencil, Plus, Star, Trash2 } from 'lucide-react';
+import { ArrowRightCircle, CalendarClock, CircleCheck, CircleQuestionMark, Clock3, Hourglass, Inbox, Link2, Pencil, Plus, Star, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { listColors, toTimestamp, type List, type ListId, type TaskId, type TaskViewName } from '../domain/index.ts';
 import { formatSlot, parseWhen } from './when.ts';
@@ -22,7 +22,7 @@ import { DEFAULT_REVIEW_DAYS, TaskEditor, type EditorFocus } from './TaskEditor.
 import { ReviewEvery, type IntervalInput } from './ReviewEvery.tsx';
 import { TaskRow } from './TaskRow.tsx';
 
-type SectionTone = 'plain' | 'now' | 'missed' | 'today' | 'due';
+type SectionTone = 'plain' | 'now' | 'earlier' | 'today' | 'due';
 
 type Section = {
   readonly key: string;
@@ -67,14 +67,14 @@ const sectionsFor = (route: Exclude<Route, { kind: 'history' }>, model: Model, c
       const slot = (v: TaskView) => slotState(v, clock.view.now);
       const scheduledToday = (v: TaskView) => v.task.schedule !== null && v.task.schedule.start < clock.view.horizon;
       const now = tasks.filter((v) => slot(v) === 'now');
-      const missed = tasks.filter((v) => slot(v) === 'over');
+      const earlier = tasks.filter((v) => slot(v) === 'over');
       const today = tasks.filter((v) => slot(v) === 'upcoming' && scheduledToday(v));
-      const claimed = new Set([...now, ...missed, ...today]);
+      const claimed = new Set([...now, ...earlier, ...today]);
       const due = tasks.filter((v) => !claimed.has(v) && reviewDue(v));
       const starred = tasks.filter((v) => !claimed.has(v) && !reviewDue(v));
       return [
         { key: 'now', title: 'Now', tone: 'now', tasks: now.sort(byScheduleStart) },
-        { key: 'missed', title: 'Missed', tone: 'missed', tasks: missed.sort(byScheduleStart) },
+        { key: 'earlier', title: 'Earlier', tone: 'earlier', tasks: earlier.sort(byScheduleStart) },
         { key: 'today', title: 'Later today', tone: 'today', tasks: today.sort(byScheduleStart) },
         { key: 'due', title: 'Due for review', tone: 'due', tasks: due.sort(byNextReview) },
         { key: 'starred', title: 'Starred', tone: 'plain', tasks: starred.sort(byFocusThenAge) },
@@ -289,6 +289,7 @@ export const TaskPage = ({
   expanded,
   selectedId,
   onOpen,
+  onReschedule,
   onClose,
   onOpenTask,
 }: {
@@ -297,6 +298,7 @@ export const TaskPage = ({
   expanded: Expanded | null;
   selectedId: TaskId | null;
   onOpen: (id: TaskId) => void;
+  onReschedule: (id: TaskId) => void;
   onClose: () => void;
   onOpenTask: (id: TaskId) => void;
 }) => {
@@ -365,7 +367,7 @@ export const TaskPage = ({
               {section.title !== null && section.tone !== 'now' && (
                 <div className={`section-head tone-${section.tone}`}>
                   {section.tone === 'due' && <Hourglass size={14} />}
-                  {section.tone === 'missed' && <AlertCircle size={14} />}
+                  {section.tone === 'earlier' && <CircleQuestionMark size={14} />}
                   {section.tone === 'today' && <Clock3 size={14} />}
                   {section.title} <span className="count num">{section.tasks.length}</span>
                   {route.kind === 'list' && section.key === 'done' && (
@@ -390,6 +392,7 @@ export const TaskPage = ({
                         selected={v.task.id === selectedId}
                         showList={route.kind !== 'list'}
                         onOpen={() => onOpen(v.task.id)}
+                        onReschedule={onReschedule}
                       />
                     ),
                   )}

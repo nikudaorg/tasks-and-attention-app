@@ -14,7 +14,7 @@ export type ViewClock = { readonly now: Timestamp; readonly horizon: Timestamp }
 
 /**
  * Which built-in view a task appears in. Focus holds what needs attention now:
- * unfinished tasks scheduled before the horizon (including missed ones), waiting
+ * unfinished tasks scheduled before the horizon (including ones whose time has passed), waiting
  * tasks due for review, and starred tasks.
  */
 export const inView = (view: TaskViewName, task: Task, status: TaskStatus, clock: ViewClock): boolean => {

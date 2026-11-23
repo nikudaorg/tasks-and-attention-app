@@ -9,7 +9,7 @@ A personal GTD-style task manager, inspired by NirvanaHQ but simpler. Self-hoste
 - **Blocked**: open tasks whose blockers (other tasks) aren't done yet. Blocking is a graph, so you can build sequences ("Then…" in the task editor) or depend on several tasks at once. Cycles are rejected.
 - **Lists** (e.g. "Buy", "Calls"): group tasks by context. A list says nothing about order; each task in it keeps its own blockers.
 - **Scheduled time**: give any task a time slot by typing it: `15:00`, `tomorrow 9:30 1h`, `fri 14-15:30`, `28.11 10:00 45m`, `nov 28 3pm`, `in 2h`, `now`. Times use `:`, dates use `.` (day.month), and a slot without a length lasts 30 minutes. In quick add, end the title with `@ <time>` (e.g. `Call the bank @ tomorrow 10:00`); on a task, press `d` or use the **When** field.
-- **Focus** (the home page): a highlighted card for whatever is scheduled right now, with time left, then tasks whose slot was **missed**, the rest of **today**, waiting tasks **due for review**, and **starred** tasks. When nothing is running it says so and shows what's up next.
+- **Focus** (the home page): a highlighted card for whatever is scheduled right now, with time left, then **earlier** tasks whose time has passed (each asks “Did you do it?”, with Yes or Not yet to pick another time), the rest of **today**, waiting tasks **due for review**, and **starred** tasks. When nothing is running it says so and shows what's up next.
 - **History**: every change from the UI or an agent, with a diff. "Restore to here" puts everything back as it was right after that change. The restore is recorded as a new change, so nothing is erased and you can undo the restore the same way. Agents can't see or use history.
 
 ## Keyboard shortcuts

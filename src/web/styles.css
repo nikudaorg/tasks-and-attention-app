@@ -209,11 +209,11 @@ kbd {
   overflow: hidden; text-overflow: ellipsis;
 }
 .pill svg { flex-shrink: 0; }
-.pill.waiting, .pill.due, .pill.blocked {
+.pill.waiting, .pill.due, .pill.blocked, .pill.sched-ask {
   align-items: flex-start; height: auto; min-height: 20px; max-width: 100%; padding-block: 2px;
   line-height: 16px; white-space: normal; overflow-wrap: anywhere;
 }
-:is(.pill.waiting, .pill.due, .pill.blocked) svg { margin-top: 2px; }
+:is(.pill.waiting, .pill.due, .pill.blocked, .pill.sched-ask) svg { margin-top: 2px; }
 .pill.waiting { background: var(--amber-tint); color: var(--amber); }
 .pill.due { background: var(--amber-fill); color: #1f1200; }
 .pill.blocked { background: var(--violet-tint); color: var(--violet); }
@@ -418,7 +418,7 @@ kbd {
   .scrim { position: fixed; inset: 0; z-index: 25; background: rgb(0 0 0 / 0.6); }
   .menu-toggle { display: inline-grid; }
   .main-inner { padding: 18px 14px 80px; }
-  .row .meta .pill:not(.due) { display: none; }
+  .row .meta .pill:not(.due, .sched-ask) { display: none; }
   .fields, .waiting-box { grid-template-columns: 1fr; gap: 4px 0; }
   .fields { margin-left: 0; }
   .editor-notes { margin-left: 0; width: 100%; }
@@ -508,17 +508,16 @@ kbd {
   color: var(--ink-2); font-size: 13.5px;
 }
 .nothing-now-label { color: var(--ink); font-weight: 600; }
-.nothing-now-next { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-3); }
-.nothing-now-next strong { color: var(--ink-2); font-weight: 600; }
+.nothing-now-next { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; color: var(--ink-3); }
+.nothing-now-next strong { min-width: 0; overflow-wrap: anywhere; color: var(--ink-2); font-weight: 600; }
 
 .section-head.tone-due { color: var(--amber); border-color: var(--amber-line); }
-.section-head.tone-missed { color: var(--red); border-color: #5a2020; }
 .section-head.tone-today { color: var(--blue-strong); border-color: var(--blue-line); }
 
 .pill.sched { background: var(--blue-tint); color: var(--blue-strong); }
 .pill.sched-now { background: var(--blue); color: #04111f; }
 .pill.sched-now .live-dot { background: #04111f; box-shadow: none; animation: none; }
-.pill.sched-missed { background: var(--red-tint); color: var(--red); }
+.pill.sched-ask { background: var(--surface-3); color: var(--ink); }
 .row.is-now { background: #0c1828; }
 .row.is-now:hover { background: #10203a; }
 

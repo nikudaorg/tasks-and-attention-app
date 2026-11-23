@@ -221,6 +221,7 @@ const Workspace = ({ onLogout }: { onLogout: () => void }) => {
               expanded={expanded}
               selectedId={selectedId}
               onOpen={(id) => (expanded?.id === id ? setExpanded(null) : open(id))}
+              onReschedule={(id) => open(id, 'when')}
               onClose={() => setExpanded(null)}
               onOpenTask={openTask}
             />
