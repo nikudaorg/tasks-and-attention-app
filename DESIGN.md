@@ -1,11 +1,11 @@
 # Design
 
-The visual world follows NirvanaHQ, as the owner asked: a calm, light GTD workspace. Tokens live in `src/web/styles.css` under `:root`; this file records the decisions behind them.
+The layout and component language follow NirvanaHQ, as the owner asked. The owner then asked for a black theme, so the app is dark only. Tokens live in `src/web/styles.css` under `:root`; this file records the decisions behind them.
 
 ## Shell
 
-- A 248px sidebar in cool grey-blue (`--sidebar #e8edf3`) with navy ink. Built-in views first (Focus, Next, Waiting, Blocked, Done), then Lists, with History and Sign out pinned to the bottom.
-- White work area, content capped at 880px.
+- A near-black base (`--bg #070708`) with neutral greys, not navy. The 248px sidebar sits one step lighter (`--sidebar #0e0e10`), and the selected nav item is tinted blue (`--sidebar-active`). Built-in views first (Focus, Next, Waiting, Blocked, Done), then Lists, with History and Sign out pinned to the bottom.
+- Content capped at 880px. Elevation comes from lighter surfaces plus borders (`--surface`, `--surface-2`, `--surface-3`), because shadows barely show on black.
 - Below 760px the sidebar becomes an off-canvas drawer behind a menu button.
 
 ## Colour roles
@@ -14,16 +14,18 @@ Each state has one colour, used for its icon, pill and badge:
 
 | Role | Token | Use |
 |---|---|---|
-| Primary / Next | `--blue #2a7ad5` | selection, primary buttons, focus rings, Next icon |
-| Focus | `--gold #eaa514` | star, Focus badge |
-| Waiting | `--amber-fill #f39c25`, `--amber #b96308` text, `--amber-tint` | waiting pills, due-for-review badge and band |
-| Blocked | `--violet #6550c2`, `--violet-tint` | "After …" pills, blocked chips |
-| Done | `--green-fill #34a55f` | checked circle, Done icon |
-| Danger | `--red #c53030` | delete only |
+| Primary / Next | `--blue #4c9aff`; `--blue-button #2a6fcc` behind white text | selection, primary buttons, focus rings, Next icon |
+| Focus | `--gold #f2b632` | star, Focus badge |
+| Waiting | `--amber-fill #e08a1e` (dark text on top), `--amber #f7ad55` text, `--amber-tint` | waiting pills, due-for-review badge and band |
+| Blocked | `--violet #ab9bff`, `--violet-tint` | "After …" pills, blocked chips |
+| Done | `--green-fill #2fa35b` | checked circle, Done icon |
+| Danger | `--red #ff6b6b`, `--red-fill` | delete only |
+
+Accents are brightened for contrast on black. Wherever a filled accent carries text, the fill is darker (blue buttons) or the text is dark (amber badges).
 
 The sidebar badges follow Nirvana's rule: only views that need attention get a filled badge (Focus in gold, Waiting in amber when reviews are due). Everything else shows a quiet count.
 
-List colours come from eight named swatches (`.c-blue` … `.c-slate`). Each defines `--c` (dot), `--c-ink` (text) and `--c-tint` (pill fill).
+List colours come from eight named swatches (`.c-blue` … `.c-slate`). Each defines `--c` (dot), `--c-ink` (light text) and `--c-tint` (a dark pill fill).
 
 ## Type and density
 
