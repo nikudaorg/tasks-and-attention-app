@@ -1,0 +1,49 @@
+import { initTRPC, TRPCError } from '@trpc/server';
+import {
+  addNextStepInput,
+  changePageInput,
+  createListInput,
+  createTaskInput,
+  listIdInput,
+  restoreInput,
+  setWaitingInput,
+  taskIdInput,
+  updateListInput,
+  updateTaskInput,
+  type Service,
+} from '../service/index.ts';
+import { toOutcome, type Outcome } from './results.ts';
+
+const t = initTRPC.create();
+const ui = { kind: 'ui' } as const;
+
+/** tRPC carries failures as errors; the UI shows the message as is. */
+const unwrap = <V>(outcome: Outcome<V>): V => {
+  if (outcome.kind === 'ok') return outcome.value;
+  throw new TRPCError({ code: outcome.notFound ? 'NOT_FOUND' : 'BAD_REQUEST', message: outcome.message });
+};
+
+/** The web UI's API. Every change it makes is recorded with source `ui`. */
+export const createAppRouter = (service: Service) =>
+  t.router({
+    state: t.procedure.query(() => ({ tasks: service.tasks(), lists: service.lists() })),
+    history: t.procedure.input(changePageInput).query(({ input }) => service.history(input)),
+
+    createTask: t.procedure.input(createTaskInput).mutation(({ input }) => unwrap(toOutcome(service.createTask(ui, input)))),
+    addNextStep: t.procedure.input(addNextStepInput).mutation(({ input }) => unwrap(toOutcome(service.addNextStep(ui, input)))),
+    updateTask: t.procedure.input(updateTaskInput).mutation(({ input }) => unwrap(toOutcome(service.updateTask(ui, input)))),
+    completeTask: t.procedure.input(taskIdInput).mutation(({ input }) => unwrap(toOutcome(service.completeTask(ui, input.id)))),
+    reopenTask: t.procedure.input(taskIdInput).mutation(({ input }) => unwrap(toOutcome(service.reopenTask(ui, input.id)))),
+    setWaiting: t.procedure.input(setWaitingInput).mutation(({ input }) => unwrap(toOutcome(service.setWaiting(ui, input)))),
+    markReviewed: t.procedure.input(taskIdInput).mutation(({ input }) => unwrap(toOutcome(service.markReviewed(ui, input.id)))),
+    deleteTask: t.procedure.input(taskIdInput).mutation(({ input }) => unwrap(toOutcome(service.deleteTask(ui, input.id)))),
+
+    createList: t.procedure.input(createListInput).mutation(({ input }) => unwrap(toOutcome(service.createList(ui, input)))),
+    updateList: t.procedure.input(updateListInput).mutation(({ input }) => unwrap(toOutcome(service.updateList(ui, input)))),
+    deleteList: t.procedure.input(listIdInput).mutation(({ input }) => unwrap(toOutcome(service.deleteList(ui, input.id)))),
+
+    restore: t.procedure.input(restoreInput).mutation(({ input }) => unwrap(toOutcome(service.restore(input)))),
+    undo: t.procedure.mutation(() => unwrap(toOutcome(service.undo()))),
+  });
+
+export type AppRouter = ReturnType<typeof createAppRouter>;

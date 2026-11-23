@@ -1,0 +1,40 @@
+# Product
+
+<!-- impeccable:product-schema 1 -->
+
+## Platform
+
+web
+
+## Users
+One person (the owner) managing their own commitments, plus the AI agents they connect to it. The owner captures, sorts and finishes tasks during the workday. Agents create tasks, edit them and mark them done on the owner's behalf.
+
+## Product Purpose
+A personal task manager inspired by GTD and NirvanaHQ, but simpler. It keeps three kinds of "not now" explicit and separate:
+- tasks waiting on something outside (with a recurring review so they don't rot),
+- tasks blocked by other tasks (sequences),
+- plain open tasks ready to do next.
+Success: nothing waiting gets forgotten, the Next list only shows tasks that can actually be done, and agents can work the list safely because every change can be rolled back.
+
+## Positioning
+Blocking is a graph edge between tasks, not a project container. Functional lists (e.g. "Buy") group tasks by context without implying order, so two tasks in the same list can each be blocked by different things. Every change, from the UI or from an agent, goes into one global history. Restoring an earlier moment adds a new change instead of erasing anything.
+
+## Operating Context
+Self-hosted single-user Node server with SQLite, protected by one API token. The browser UI is used at a desk. Agents connect over MCP (streamable HTTP) or plain REST using the same token. History and restore are UI-only and not exposed to agents.
+
+## Capabilities and Constraints
+- Task states: open, waiting (on a named thing, with a review interval in days), done.
+- Blocked is derived: an open task with any unfinished blocker. Cycles are rejected.
+- Functional lists: a task belongs to at most one list.
+- Focus: a star that pins a task to the Focus view, as in Nirvana.
+- History: every mutation is recorded with its source (ui, agent, restore). Restoring to a point appends a new change.
+- Undecided: due dates, recurring tasks, multiple users. Not in v1.
+
+## Brand Commitments
+Visual design follows NirvanaHQ (named by the owner). UI copy is English.
+
+## Product Principles
+1. Next shows only what can be done now. Anything waiting or blocked lives elsewhere and says why.
+2. Waiting is never fire-and-forget. Every waiting task has a review date.
+3. Agents are first-class but can always be undone.
+4. History is append-only.

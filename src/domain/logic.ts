@@ -1,0 +1,81 @@
+import type { Change, EntityDiff, List, ListId, Snapshot, Task, TaskId, Timestamp } from './schema.ts';
+
+export type TaskStatus =
+  | { readonly kind: 'next' }
+  | { readonly kind: 'blocked'; readonly by: readonly TaskId[] }
+  | { readonly kind: 'waiting'; readonly reviewDue: boolean }
+  | { readonly kind: 'done' };
+
+/** Where a task stands right now. Blocked is derived from unfinished blockers, never stored. */
+export const deriveStatus = (task: Task, tasks: Snapshot['tasks'], now: Timestamp): TaskStatus => {
+  switch (task.state.kind) {
+    case 'done':
+      return { kind: 'done' };
+    case 'waiting':
+      return { kind: 'waiting', reviewDue: task.state.nextReviewAt <= now };
+    case 'open': {
+      const by = task.blockedBy.filter((id) => tasks.get(id)?.state.kind !== 'done');
+      return by.length > 0 ? { kind: 'blocked', by } : { kind: 'next' };
+    }
+  }
+};
+
+/** Ids of tasks that list `id` among their blockers. */
+export const dependentsOf = (id: TaskId, tasks: Snapshot['tasks']): readonly TaskId[] =>
+  [...tasks.values()].filter((t) => t.blockedBy.includes(id)).map((t) => t.id);
+
+/**
+ * Whether making `taskId` blocked by `blockerId` would create a cycle,
+ * i.e. `blockerId` already (transitively) waits on `taskId`.
+ */
+export const wouldCycle = (taskId: TaskId, blockerId: TaskId, tasks: Snapshot['tasks']): boolean => {
+  const seen = new Set<TaskId>();
+  const stack: TaskId[] = [blockerId];
+  while (stack.length > 0) {
+    const current = stack.pop() as TaskId;
+    if (current === taskId) return true;
+    if (seen.has(current)) continue;
+    seen.add(current);
+    stack.push(...(tasks.get(current)?.blockedBy ?? []));
+  }
+  return false;
+};
+
+const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+const diffMaps = <K extends string, V>(
+  before: ReadonlyMap<K, V>,
+  after: ReadonlyMap<K, V>,
+  make: (id: K, before: V | null, after: V | null) => EntityDiff,
+): EntityDiff[] => {
+  const ids = new Set<K>([...before.keys(), ...after.keys()]);
+  return [...ids].flatMap((id) => {
+    const b = before.get(id) ?? null;
+    const a = after.get(id) ?? null;
+    return sameJson(b, a) ? [] : [make(id, b, a)];
+  });
+};
+
+export const diffSnapshots = (before: Snapshot, after: Snapshot): EntityDiff[] => [
+  ...diffMaps<ListId, List>(before.lists, after.lists, (id, b, a) => ({ entity: 'list', id, before: b, after: a })),
+  ...diffMaps<TaskId, Task>(before.tasks, after.tasks, (id, b, a) => ({ entity: 'task', id, before: b, after: a })),
+];
+
+const setOrDelete = <K, V>(map: Map<K, V>, id: K, value: V | null): void => {
+  if (value === null) map.delete(id);
+  else map.set(id, value);
+};
+
+/** The snapshot as it was before `laterChanges` happened. `laterChanges` must be every change after the target point. */
+export const rewind = (current: Snapshot, laterChanges: readonly Change[]): Snapshot => {
+  const tasks = new Map(current.tasks);
+  const lists = new Map(current.lists);
+  const newestFirst = [...laterChanges].sort((a, b) => b.id - a.id);
+  for (const change of newestFirst) {
+    for (const diff of [...change.diffs].reverse()) {
+      if (diff.entity === 'task') setOrDelete(tasks, diff.id, diff.before);
+      else setOrDelete(lists, diff.id, diff.before);
+    }
+  }
+  return { tasks, lists };
+};

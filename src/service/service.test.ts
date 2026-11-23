@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { TaskId } from '../domain/index.ts';
+import { createStore } from '../store/index.ts';
+import { createService } from './service.ts';
+
+const ui = { kind: 'ui' } as const;
+
+const setup = () => {
+  let now = new Date('2026-01-01T09:00:00.000Z');
+  const service = createService(createStore(':memory:'), () => now);
+  const advanceDays = (days: number) => {
+    now = new Date(now.getTime() + days * 86_400_000);
+  };
+  return { service, advanceDays };
+};
+
+const created = <T extends { kind: string }>(result: T) => {
+  assert.equal(result.kind, 'committed');
+  return (result as T & { kind: 'committed'; value: { id: TaskId } }).value;
+};
+
+const statusOf = (service: ReturnType<typeof setup>['service'], id: TaskId) => {
+  const found = service.task(id);
+  assert.equal(found.kind, 'found');
+  return found.kind === 'found' ? found.view.status : null;
+};
+
+test('a task blocked by another becomes next once the blocker is done', () => {
+  const { service } = setup();
+  const first = created(service.createTask(ui, { title: 'Draft letter' }));
+  const second = created(service.addNextStep(ui, { afterId: first.id, title: 'Send letter' }));
+
+  assert.deepEqual(statusOf(service, second.id), { kind: 'blocked', by: [first.id] });
+  service.completeTask(ui, first.id);
+  assert.deepEqual(statusOf(service, second.id), { kind: 'next' });
+});
+
+test('dependency cycles and self-blocking are rejected', () => {
+  const { service } = setup();
+  const a = created(service.createTask(ui, { title: 'A' }));
+  const b = created(service.createTask(ui, { title: 'B', blockedBy: [a.id] }));
+
+  const cycle = service.updateTask(ui, { id: a.id, blockedBy: [b.id] });
+  assert.deepEqual(cycle, { kind: 'failed', error: { kind: 'dependencyCycle', taskId: a.id, blockerId: b.id, blockerTitle: 'B' } });
+  const self = service.updateTask(ui, { id: a.id, blockedBy: [a.id] });
+  assert.deepEqual(self, { kind: 'failed', error: { kind: 'cannotBlockItself', id: a.id } });
+});
+
+test('waiting tasks come due for review and reviewing pushes the date forward', () => {
+  const { service, advanceDays } = setup();
+  const task = created(service.createTask(ui, { title: 'Invoice', waiting: { waitingFor: 'Accountant', reviewEveryDays: 3 } }));
+
+  assert.deepEqual(statusOf(service, task.id), { kind: 'waiting', reviewDue: false });
+  advanceDays(3);
+  assert.deepEqual(statusOf(service, task.id), { kind: 'waiting', reviewDue: true });
+  service.markReviewed(ui, task.id);
+  assert.deepEqual(statusOf(service, task.id), { kind: 'waiting', reviewDue: false });
+});
+
+test('deleting a task unblocks its dependents', () => {
+  const { service } = setup();
+  const a = created(service.createTask(ui, { title: 'A' }));
+  const b = created(service.createTask(ui, { title: 'B', blockedBy: [a.id] }));
+  service.deleteTask(ui, a.id);
+  assert.deepEqual(statusOf(service, b.id), { kind: 'next' });
+});
+
+test('restore returns to a past state by appending a change', () => {
+  const { service } = setup();
+  const first = service.createTask(ui, { title: 'Keep me' });
+  assert.equal(first.kind, 'committed');
+  const keepId = first.kind === 'committed' ? first.changeId : 0;
+  const extra = created(service.createTask({ kind: 'agent', agentName: 'bot' }, { title: 'Agent mess' }));
+  service.updateTask({ kind: 'agent', agentName: 'bot' }, { id: extra.id, title: 'More mess' });
+
+  const restored = service.restore({ toChangeId: keepId });
+  assert.equal(restored.kind, 'committed');
+  assert.deepEqual(service.tasks().map((v) => v.task.title), ['Keep me']);
+
+  const history = service.history({ limit: 10 });
+  assert.equal(history.changes.length, 4);
+  assert.deepEqual(history.changes[0]?.source, { kind: 'restore', toChangeId: keepId });
+
+  // The restore itself can be undone.
+  const beforeRestore = history.changes[1]?.id ?? 0;
+  service.restore({ toChangeId: beforeRestore });
+  assert.deepEqual(service.tasks().map((v) => v.task.title).sort(), ['Keep me', 'More mess']);
+});
+
+test('deleting a list keeps its tasks', () => {
+  const { service } = setup();
+  const list = service.createList(ui, { name: 'Buy', color: 'green' });
+  assert.equal(list.kind, 'committed');
+  const listId = list.kind === 'committed' ? list.value.id : (undefined as never);
+  const task = created(service.createTask(ui, { title: 'Milk', listId }));
+  service.deleteList(ui, listId);
+  const found = service.task(task.id);
+  assert.equal(found.kind === 'found' ? found.view.task.listId : 'missing', null);
+});
+
+test('repeated undo walks back one change at a time, and history keeps everything', () => {
+  const { service } = setup();
+  created(service.createTask(ui, { title: 'One' }));
+  const two = created(service.createTask(ui, { title: 'Two' }));
+  service.updateTask(ui, { id: two.id, title: 'Two edited' });
+  const titles = () => service.tasks().map((v) => v.task.title).sort();
+
+  service.undo();
+  assert.deepEqual(titles(), ['One', 'Two']);
+  service.undo();
+  assert.deepEqual(titles(), ['One']);
+  service.undo();
+  assert.deepEqual(titles(), []);
+  assert.deepEqual(service.undo(), { kind: 'failed', error: { kind: 'nothingToUndo' } });
+  assert.equal(service.history({ limit: 50 }).changes.length, 6);
+
+  // A restore after undoing brings everything back.
+  service.restore({ toChangeId: 3 });
+  assert.deepEqual(titles(), ['One', 'Two edited']);
+});

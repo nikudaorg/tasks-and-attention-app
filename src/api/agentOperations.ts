@@ -1,0 +1,137 @@
+import { z } from 'zod';
+import { inView, listIdSchema, taskViewNameSchema, type ChangeSource, type Task } from '../domain/index.ts';
+import {
+  addNextStepInput,
+  createListInput,
+  createTaskInput,
+  setWaitingInput,
+  taskIdInput,
+  updateTaskInput,
+  type Service,
+  type TaskView,
+} from '../service/index.ts';
+import { toOutcome, type Outcome } from './results.ts';
+
+/** The task as agents see it: one flat object with its derived status. */
+const agentTask = (view: TaskView) => ({ ...view.task, status: view.status, blocks: view.blocks });
+
+type AgentOperation<S extends z.ZodObject> = {
+  readonly description: string;
+  readonly input: S;
+  readonly readOnly: boolean;
+  readonly run: (service: Service, source: ChangeSource, input: z.infer<S>) => Outcome<unknown>;
+};
+
+const operation = <S extends z.ZodObject>(op: AgentOperation<S>) => op;
+
+const ok = <V>(value: V) => ({ kind: 'ok', value }) as const;
+
+/** Answers a task mutation with the task's fresh view, so agents see the derived status right away. */
+const taskOutcome = (service: Service, outcome: Outcome<Task>): Outcome<unknown> => {
+  if (outcome.kind === 'error') return outcome;
+  const found = service.task(outcome.value.id);
+  return found.kind === 'found' ? ok(agentTask(found.view)) : ok(outcome.value);
+};
+
+/**
+ * Everything agents may do. MCP tools and REST endpoints are both generated from this table.
+ * History and restore are intentionally absent, and so is deletion: agents can be undone from the UI.
+ */
+export const agentOperations = {
+  list_tasks: operation({
+    description:
+      'List tasks. `view` narrows to one built-in view: focus (starred, plus waiting tasks due for review), ' +
+      'next (open and not blocked), waiting, blocked (open with unfinished blockers), done. Omit `view` for all tasks.',
+    input: z.object({ view: taskViewNameSchema.optional(), listId: listIdSchema.optional() }),
+    readOnly: true,
+    run: (service, _source, input) =>
+      ok(
+        service
+          .tasks()
+          .filter((v) => input.view === undefined || inView(input.view, v.task, v.status))
+          .filter((v) => input.listId === undefined || v.task.listId === input.listId)
+          .map(agentTask),
+      ),
+  }),
+  get_task: operation({
+    description: 'Get one task by id, including what blocks it and what it blocks.',
+    input: taskIdInput,
+    readOnly: true,
+    run: (service, _source, input) => {
+      const found = service.task(input.id);
+      return found.kind === 'found'
+        ? ok(agentTask(found.view))
+        : { kind: 'error', notFound: true, message: `Task ${input.id} does not exist.` };
+    },
+  }),
+  create_task: operation({
+    description: 'Create a task. It can start in a list, blocked by other tasks, or already waiting on something.',
+    input: createTaskInput,
+    readOnly: false,
+    run: (service, source, input) => taskOutcome(service, toOutcome(service.createTask(source, input))),
+  }),
+  update_task: operation({
+    description: 'Edit a task. Only the fields you pass change. `blockedBy` replaces the whole set of blockers.',
+    input: updateTaskInput,
+    readOnly: false,
+    run: (service, source, input) => taskOutcome(service, toOutcome(service.updateTask(source, input))),
+  }),
+  complete_task: operation({
+    description: 'Mark a task as completed. Tasks it was blocking become available once all their blockers are done.',
+    input: taskIdInput,
+    readOnly: false,
+    run: (service, source, input) => taskOutcome(service, toOutcome(service.completeTask(source, input.id))),
+  }),
+  reopen_task: operation({
+    description: 'Make a done or waiting task open again.',
+    input: taskIdInput,
+    readOnly: false,
+    run: (service, source, input) => taskOutcome(service, toOutcome(service.reopenTask(source, input.id))),
+  }),
+  set_waiting: operation({
+    description:
+      'Mark a task as waiting on someone or something outside your control. It will come up for review every `reviewEveryDays` days.',
+    input: setWaitingInput,
+    readOnly: false,
+    run: (service, source, input) => taskOutcome(service, toOutcome(service.setWaiting(source, input))),
+  }),
+  mark_reviewed: operation({
+    description: 'Record that a waiting task was checked on and is still waiting. Moves its next review one interval ahead.',
+    input: taskIdInput,
+    readOnly: false,
+    run: (service, source, input) => taskOutcome(service, toOutcome(service.markReviewed(source, input.id))),
+  }),
+  add_next_step: operation({
+    description: 'Create a follow-up task that is blocked by an existing task, in the same list. Use it to build sequences.',
+    input: addNextStepInput,
+    readOnly: false,
+    run: (service, source, input) => taskOutcome(service, toOutcome(service.addNextStep(source, input))),
+  }),
+  list_lists: operation({
+    description: 'List the functional lists (e.g. "Buy", "Calls"). A list groups tasks by context; it does not imply order.',
+    input: z.object({}),
+    readOnly: true,
+    run: (service) => ok(service.lists()),
+  }),
+  create_list: operation({
+    description: 'Create a functional list.',
+    input: createListInput,
+    readOnly: false,
+    run: (service, source, input) => toOutcome(service.createList(source, input)),
+  }),
+} as const;
+
+export type AgentOperationName = keyof typeof agentOperations;
+
+/** Parses raw input for an operation and runs it. Shared by every agent transport. */
+export const runAgentOperation = (
+  service: Service,
+  source: ChangeSource,
+  name: AgentOperationName,
+  rawInput: unknown,
+): Outcome<unknown> => {
+  const op = agentOperations[name] as AgentOperation<z.ZodObject>;
+  const parsed = op.input.safeParse(rawInput);
+  if (!parsed.success) return { kind: 'error', notFound: false, message: z.prettifyError(parsed.error) };
+  return op.run(service, source, parsed.data);
+};

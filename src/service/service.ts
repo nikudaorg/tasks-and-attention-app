@@ -1,0 +1,304 @@
+import { randomUUID } from 'node:crypto';
+import type { z } from 'zod';
+import {
+  deriveStatus,
+  dependentsOf,
+  diffSnapshots,
+  rewind,
+  toTimestamp,
+  wouldCycle,
+  type ChangeSource,
+  type List,
+  type ListId,
+  type Snapshot,
+  type Task,
+  type TaskId,
+  type TaskState,
+  type TaskStatus,
+  type Timestamp,
+} from '../domain/index.ts';
+import type { Draft, Step, Store } from '../store/index.ts';
+import type {
+  addNextStepInput,
+  createListInput,
+  CreateTaskInput,
+  changePageInput,
+  restoreInput,
+  SetWaitingInput,
+  updateListInput,
+  UpdateTaskInput,
+} from './inputs.ts';
+
+export type TaskView = {
+  readonly task: Task;
+  readonly status: TaskStatus;
+  /** Tasks that list this one among their blockers. */
+  readonly blocks: readonly TaskId[];
+};
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+const quote = (title: string): string => `“${title.length > 60 ? `${title.slice(0, 57)}…` : title}”`;
+
+const commit = <V>(summary: string, value: V) => ({ kind: 'commit', summary, value }) as const;
+const abort = <E>(error: E) => ({ kind: 'abort', error }) as const;
+
+const getTask = (draft: Draft, id: TaskId) => {
+  const task = draft.tasks.get(id);
+  return task === undefined ? abort({ kind: 'taskNotFound', id } as const) : ({ kind: 'found', task } as const);
+};
+
+const getList = (draft: Draft, id: ListId) => {
+  const list = draft.lists.get(id);
+  return list === undefined ? abort({ kind: 'listNotFound', id } as const) : ({ kind: 'found', list } as const);
+};
+
+/** Validates a full blocker set for `taskId` against the draft; returns it deduplicated. */
+const checkBlockers = (draft: Draft, taskId: TaskId, blockedBy: readonly TaskId[]) => {
+  const unique = [...new Set(blockedBy)];
+  for (const blockerId of unique) {
+    if (blockerId === taskId) return abort({ kind: 'cannotBlockItself', id: taskId } as const);
+    if (!draft.tasks.has(blockerId)) return abort({ kind: 'taskNotFound', id: blockerId } as const);
+    if (wouldCycle(taskId, blockerId, draft.tasks)) {
+      const blockerTitle = (draft.tasks.get(blockerId) as Task).title;
+      return abort({ kind: 'dependencyCycle', taskId, blockerId, blockerTitle } as const);
+    }
+  }
+  return { kind: 'valid', blockedBy: unique } as const;
+};
+
+export const createService = (store: Store, clock: () => Date) => {
+  const now = (): Timestamp => toTimestamp(clock());
+  const inDays = (days: number): Timestamp => toTimestamp(new Date(clock().getTime() + days * DAY_MS));
+
+  const waitingState = (waitingFor: string, reviewEveryDays: number): TaskState => ({
+    kind: 'waiting',
+    waitingFor,
+    reviewEveryDays,
+    nextReviewAt: inDays(reviewEveryDays),
+  });
+
+  /** Replaces a task with an edited copy, stamping `updatedAt`. */
+  const put = (draft: Draft, task: Task, changes: Partial<Omit<Task, 'id' | 'createdAt' | 'updatedAt'>>): Task => {
+    const next: Task = { ...task, ...changes, updatedAt: now() };
+    draft.tasks.set(task.id, next);
+    return next;
+  };
+
+  const insertTask = (draft: Draft, input: CreateTaskInput) => {
+    if (input.listId !== undefined) {
+      const list = getList(draft, input.listId);
+      if (list.kind === 'abort') return list;
+    }
+    const id = randomUUID() as TaskId;
+    const blockers = checkBlockers(draft, id, input.blockedBy ?? []);
+    if (blockers.kind === 'abort') return blockers;
+    const at = now();
+    const task: Task = {
+      id,
+      title: input.title,
+      notes: input.notes ?? '',
+      state: input.waiting === undefined ? { kind: 'open' } : waitingState(input.waiting.waitingFor, input.waiting.reviewEveryDays),
+      listId: input.listId ?? null,
+      blockedBy: blockers.blockedBy,
+      focused: input.focused ?? false,
+      createdAt: at,
+      updatedAt: at,
+    };
+    draft.tasks.set(id, task);
+    return { kind: 'inserted', task } as const;
+  };
+
+  /** Runs an edit on one existing task. */
+  const editTask = <S extends Step<Task, unknown>>(
+    source: ChangeSource,
+    id: TaskId,
+    run: (draft: Draft, task: Task) => S,
+  ) =>
+    store.transact(source, (draft) => {
+      const found = getTask(draft, id);
+      return found.kind === 'abort' ? found : run(draft, found.task);
+    });
+
+  /** Makes the data look exactly as it did right after `source.toChangeId`, as one new change. */
+  const restoreTo = (source: ChangeSource & { toChangeId: number }, summarize: (changed: number) => string) =>
+    store.transact(source, (draft, current) => {
+      const past = rewind(current, store.changesAfter(source.toChangeId));
+      draft.tasks.clear();
+      draft.lists.clear();
+      for (const [id, task] of past.tasks) draft.tasks.set(id, task);
+      for (const [id, list] of past.lists) draft.lists.set(id, list);
+      const changed = diffSnapshots(current, past).length;
+      const summary = summarize(changed);
+      return commit(summary, { changed, summary });
+    });
+
+  const views = (snapshot: Snapshot): readonly TaskView[] => {
+    const at = now();
+    return [...snapshot.tasks.values()].map((task) => ({
+      task,
+      status: deriveStatus(task, snapshot.tasks, at),
+      blocks: dependentsOf(task.id, snapshot.tasks),
+    }));
+  };
+
+  return {
+    // ---- queries ----
+
+    tasks: (): readonly TaskView[] => views(store.snapshot()),
+
+    task: (id: TaskId) => {
+      const view = views(store.snapshot()).find((v) => v.task.id === id);
+      return view === undefined ? ({ kind: 'taskNotFound', id } as const) : ({ kind: 'found', view } as const);
+    },
+
+    lists: (): readonly List[] => [...store.snapshot().lists.values()],
+
+    history: (input: z.infer<typeof changePageInput>) => store.changePage(input.cursor ?? null, input.limit),
+
+    // ---- tasks ----
+
+    createTask: (source: ChangeSource, input: CreateTaskInput) =>
+      store.transact(source, (draft) => {
+        const inserted = insertTask(draft, input);
+        return inserted.kind === 'abort' ? inserted : commit(`Created ${quote(inserted.task.title)}`, inserted.task);
+      }),
+
+    /** Creates a task that is blocked by `afterId`, in the same list. Builds sequences one step at a time. */
+    addNextStep: (source: ChangeSource, input: z.infer<typeof addNextStepInput>) =>
+      store.transact(source, (draft) => {
+        const after = getTask(draft, input.afterId);
+        if (after.kind === 'abort') return after;
+        const inserted = insertTask(draft, {
+          title: input.title,
+          blockedBy: [after.task.id],
+          ...(after.task.listId === null ? {} : { listId: after.task.listId }),
+        });
+        return inserted.kind === 'abort'
+          ? inserted
+          : commit(`Added ${quote(inserted.task.title)} after ${quote(after.task.title)}`, inserted.task);
+      }),
+
+    updateTask: (source: ChangeSource, input: UpdateTaskInput) =>
+      editTask(source, input.id, (draft, task) => {
+        if (input.listId !== undefined && input.listId !== null) {
+          const list = getList(draft, input.listId);
+          if (list.kind === 'abort') return list;
+        }
+        const blockers = input.blockedBy === undefined ? null : checkBlockers(draft, task.id, input.blockedBy);
+        if (blockers !== null && blockers.kind === 'abort') return blockers;
+        const next = put(draft, task, {
+          ...(input.title === undefined ? {} : { title: input.title }),
+          ...(input.notes === undefined ? {} : { notes: input.notes }),
+          ...(input.listId === undefined ? {} : { listId: input.listId }),
+          ...(input.focused === undefined ? {} : { focused: input.focused }),
+          ...(blockers === null ? {} : { blockedBy: blockers.blockedBy }),
+        });
+        return commit(`Edited ${quote(next.title)}`, next);
+      }),
+
+    completeTask: (source: ChangeSource, id: TaskId) =>
+      editTask(source, id, (draft, task) => {
+        if (task.state.kind === 'done') return commit('', task);
+        return commit(`Completed ${quote(task.title)}`, put(draft, task, { state: { kind: 'done', completedAt: now() }, focused: false }));
+      }),
+
+    reopenTask: (source: ChangeSource, id: TaskId) =>
+      editTask(source, id, (draft, task) => {
+        if (task.state.kind === 'open') return commit('', task);
+        return commit(`Reopened ${quote(task.title)}`, put(draft, task, { state: { kind: 'open' } }));
+      }),
+
+    /** Marks a task as waiting on something, or edits what it waits on. The review clock restarts. */
+    setWaiting: (source: ChangeSource, input: SetWaitingInput) =>
+      editTask(source, input.id, (draft, task) => {
+        const next = put(draft, task, { state: waitingState(input.waitingFor, input.reviewEveryDays) });
+        return commit(`${quote(task.title)} is waiting for ${quote(input.waitingFor)}`, next);
+      }),
+
+    /** Records that a waiting task was looked at; the next review moves one interval ahead. */
+    markReviewed: (source: ChangeSource, id: TaskId) =>
+      editTask(source, id, (draft, task) => {
+        if (task.state.kind !== 'waiting') return abort({ kind: 'notWaiting', id } as const);
+        const next = put(draft, task, { state: waitingState(task.state.waitingFor, task.state.reviewEveryDays) });
+        return commit(`Reviewed ${quote(task.title)}`, next);
+      }),
+
+    /** Deletes a task and removes it from every other task's blockers. */
+    deleteTask: (source: ChangeSource, id: TaskId) =>
+      editTask(source, id, (draft, task) => {
+        draft.tasks.delete(id);
+        for (const dependentId of dependentsOf(id, draft.tasks)) {
+          const dependent = draft.tasks.get(dependentId) as Task;
+          put(draft, dependent, { blockedBy: dependent.blockedBy.filter((b) => b !== id) });
+        }
+        return commit(`Deleted ${quote(task.title)}`, task);
+      }),
+
+    // ---- lists ----
+
+    createList: (source: ChangeSource, input: z.infer<typeof createListInput>) =>
+      store.transact(source, (draft) => {
+        const list: List = { id: randomUUID() as ListId, name: input.name, color: input.color };
+        draft.lists.set(list.id, list);
+        return commit<List>(`Created list ${quote(list.name)}`, list);
+      }),
+
+    updateList: (source: ChangeSource, input: z.infer<typeof updateListInput>) =>
+      store.transact(source, (draft) => {
+        const found = getList(draft, input.id);
+        if (found.kind === 'abort') return found;
+        const next: List = {
+          ...found.list,
+          ...(input.name === undefined ? {} : { name: input.name }),
+          ...(input.color === undefined ? {} : { color: input.color }),
+        };
+        draft.lists.set(next.id, next);
+        return commit(`Edited list ${quote(next.name)}`, next);
+      }),
+
+    /** Deletes a list. Its tasks stay, without a list. */
+    deleteList: (source: ChangeSource, id: ListId) =>
+      store.transact(source, (draft) => {
+        const found = getList(draft, id);
+        if (found.kind === 'abort') return found;
+        draft.lists.delete(id);
+        for (const task of [...draft.tasks.values()].filter((t) => t.listId === id)) {
+          put(draft, task, { listId: null });
+        }
+        return commit(`Deleted list ${quote(found.list.name)}`, found.list);
+      }),
+
+    // ---- history ----
+
+    /**
+     * Makes the data look exactly as it did right after `toChangeId`, recorded as one new change.
+     * Nothing in the history is removed, so a restore can itself be restored over.
+     */
+    restore: (input: z.infer<typeof restoreInput>) => {
+      if (input.toChangeId > 0 && store.change(input.toChangeId) === null) {
+        return { kind: 'failed', error: { kind: 'changeNotFound', id: input.toChangeId } } as const;
+      }
+      const label = input.toChangeId === 0 ? 'the beginning' : `change #${input.toChangeId}`;
+      return restoreTo({ kind: 'restore', toChangeId: input.toChangeId }, (count) => `Restored to ${label} (${plural(count, 'item')} changed)`);
+    },
+
+    /**
+     * Steps back one change. Repeated undos keep walking back: an undo's target is one before the
+     * previous undo's target. Like any restore, it appends a change and erases nothing.
+     */
+    undo: () => {
+      const latest = store.changePage(null, 1).changes[0];
+      if (latest === undefined) return { kind: 'failed', error: { kind: 'nothingToUndo' } } as const;
+      const undoneId = latest.source.kind === 'undo' ? latest.source.toChangeId : latest.id;
+      if (undoneId === 0) return { kind: 'failed', error: { kind: 'nothingToUndo' } } as const;
+      const undone = store.change(undoneId);
+      const summary = `Undid ${undone === null ? `change #${undoneId}` : `“${undone.summary}”`}`;
+      return restoreTo({ kind: 'undo', toChangeId: undoneId - 1 }, () => summary);
+    },
+  };
+};
+
+export type Service = ReturnType<typeof createService>;

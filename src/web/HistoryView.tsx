@@ -1,0 +1,198 @@
+import { useInfiniteQuery } from '@tanstack/react-query';
+import { ChevronDown, ChevronRight, History, RotateCcw } from 'lucide-react';
+import { Fragment, useState } from 'react';
+import type { Change, EntityDiff, List, Task } from '../domain/index.ts';
+import { useActions } from './actions.tsx';
+import { trpc } from './client.ts';
+import { dateTime, dayHeading, timeOfDay } from './format.ts';
+import type { Model } from './model.ts';
+
+const sourceLabel = (source: Change['source']): { text: string; kind: Change['source']['kind'] } => {
+  switch (source.kind) {
+    case 'ui':
+      return { text: 'You', kind: 'ui' };
+    case 'agent':
+      return { text: source.agentName ?? 'Agent', kind: 'agent' };
+    case 'restore':
+      return { text: 'Restore', kind: 'restore' };
+    case 'undo':
+      return { text: 'Undo', kind: 'undo' };
+  }
+};
+
+const stateText = (task: Task): string => {
+  switch (task.state.kind) {
+    case 'open':
+      return 'Open';
+    case 'done':
+      return 'Done';
+    case 'waiting':
+      return `Waiting for ${task.state.waitingFor} (review every ${task.state.reviewEveryDays}d)`;
+  }
+};
+
+type Line = { readonly what: string; readonly before: string | null; readonly after: string | null };
+
+const taskLines = (before: Task, after: Task, model: Model, listName: (id: Task['listId']) => string): Line[] => {
+  const title = (id: Task['id']) => model.byId.get(id)?.task.title ?? 'deleted task';
+  const lines: Line[] = [];
+  if (before.title !== after.title) lines.push({ what: 'Title', before: before.title, after: after.title });
+  if (before.notes !== after.notes) lines.push({ what: 'Notes', before: before.notes || '(empty)', after: after.notes || '(empty)' });
+  if (stateText(before) !== stateText(after)) lines.push({ what: 'State', before: stateText(before), after: stateText(after) });
+  else if (before.state.kind === 'waiting' && after.state.kind === 'waiting' && before.state.nextReviewAt !== after.state.nextReviewAt) {
+    lines.push({ what: 'Next review', before: dateTime(before.state.nextReviewAt), after: dateTime(after.state.nextReviewAt) });
+  }
+  if (before.listId !== after.listId) lines.push({ what: 'List', before: listName(before.listId), after: listName(after.listId) });
+  if (before.focused !== after.focused) lines.push({ what: 'Focus', before: before.focused ? 'Starred' : 'Not starred', after: after.focused ? 'Starred' : 'Not starred' });
+  const added = after.blockedBy.filter((id) => !before.blockedBy.includes(id));
+  const removed = before.blockedBy.filter((id) => !after.blockedBy.includes(id));
+  if (added.length > 0 || removed.length > 0) {
+    lines.push({
+      what: 'Blocked by',
+      before: removed.length > 0 ? removed.map(title).join(', ') : null,
+      after: added.length > 0 ? added.map(title).join(', ') : null,
+    });
+  }
+  return lines;
+};
+
+const DiffDetail = ({ diff, model }: { diff: EntityDiff; model: Model }) => {
+  const listName = (id: Task['listId']) => (id === null ? 'No list' : (model.listsById.get(id)?.name ?? 'deleted list'));
+  const entity = diff.entity === 'task' ? 'Task' : 'List';
+  const name = (e: Task | List) => ('title' in e ? e.title : e.name);
+  if (diff.before === null && diff.after !== null) {
+    return <div className="diff-line"><span className="what">{entity} added</span><span className="diff-new">{name(diff.after)}</span></div>;
+  }
+  if (diff.after === null && diff.before !== null) {
+    return <div className="diff-line"><span className="what">{entity} removed</span><span className="diff-old">{name(diff.before)}</span></div>;
+  }
+  if (diff.before === null || diff.after === null) return null;
+  const lines =
+    diff.entity === 'task'
+      ? taskLines(diff.before as Task, diff.after as Task, model, listName)
+      : [
+          ...((diff.before as List).name !== (diff.after as List).name
+            ? [{ what: 'List name', before: (diff.before as List).name, after: (diff.after as List).name }]
+            : []),
+          ...((diff.before as List).color !== (diff.after as List).color
+            ? [{ what: 'List colour', before: (diff.before as List).color, after: (diff.after as List).color }]
+            : []),
+        ];
+  return (
+    <>
+      <div className="diff-line"><span className="what">{entity}</span><strong>{name(diff.after)}</strong></div>
+      {lines.map((l) => (
+        <div className="diff-line" key={l.what}>
+          <span className="what">{l.what}</span>
+          {l.before !== null && <span className="diff-old">{l.before}</span>}
+          {l.before !== null && l.after !== null && <span aria-hidden>→</span>}
+          {l.after !== null && <span className="diff-new">{l.after}</span>}
+        </div>
+      ))}
+    </>
+  );
+};
+
+const ChangeItem = ({ change, model, isLatest }: { change: Change; model: Model; isLatest: boolean }) => {
+  const actions = useActions();
+  const [open, setOpen] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const source = sourceLabel(change.source);
+  return (
+    <li className="change">
+      <div className="change-row">
+        <span className="change-time num" title={dateTime(change.at)}>{timeOfDay(change.at)}</span>
+        <span className={`pill source ${source.kind}`}>{source.text}</span>
+        <button type="button" className="change-summary" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+          {change.summary}
+        </button>
+        <span className="num" style={{ color: 'var(--ink-4)', fontSize: 12 }}>#{change.id}</span>
+        <button type="button" className="icon-button" aria-label={open ? 'Hide details' : 'Show details'} onClick={() => setOpen((o) => !o)}>
+          {open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+        </button>
+        {!isLatest && (
+          <button type="button" className="mini-button restore" aria-expanded={confirming} onClick={() => setConfirming(true)} title="Make everything look as it did right after this change">
+            <RotateCcw size={12} /> Restore to here
+          </button>
+        )}
+      </div>
+      {open && (
+        <div className="change-detail">
+          {change.diffs.map((d) => (
+            <Fragment key={`${d.entity}-${d.id}`}>
+              <DiffDetail diff={d} model={model} />
+            </Fragment>
+          ))}
+        </div>
+      )}
+      {confirming && (
+        <div className="restore-confirm" role="alertdialog" aria-label="Confirm restore">
+          <span>
+            Restore everything to how it was right after this change ({dateTime(change.at)})? This is recorded as a new change, so you can undo it the same way.
+          </span>
+          <button
+            type="button"
+            className="primary-button"
+            onClick={() => {
+              actions.restore.mutate({ toChangeId: change.id });
+              setConfirming(false);
+            }}
+          >
+            Restore
+          </button>
+          <button type="button" className="link-button" onClick={() => setConfirming(false)}>Cancel</button>
+        </div>
+      )}
+    </li>
+  );
+};
+
+export const HistoryView = ({ model }: { model: Model }) => {
+  const query = useInfiniteQuery(
+    trpc.history.infiniteQueryOptions({ limit: 50 }, { getNextPageParam: (page) => page.nextCursor }),
+  );
+  const changes = query.data?.pages.flatMap((p) => p.changes) ?? [];
+  const latestId = changes[0]?.id;
+  const days: [string, Change[]][] = [];
+  for (const change of changes) {
+    const day = dayHeading(change.at);
+    const last = days.at(-1);
+    if (last !== undefined && last[0] === day) last[1].push(change);
+    else days.push([day, [change]]);
+  }
+
+  return (
+    <>
+      <div className="page-head">
+        <History size={20} className="icon-history" />
+        <h1>History</h1>
+      </div>
+      <p className="page-sub">
+        Every change, from you or an agent. Restoring adds a new change on top, so nothing here is ever lost.
+      </p>
+      {query.isPending ? (
+        <div className="empty">Loading history…</div>
+      ) : query.isError ? (
+        <div className="empty"><strong>Could not load history</strong>{query.error.message}</div>
+      ) : changes.length === 0 ? (
+        <div className="empty"><History size={28} /><strong>No changes yet</strong>Changes appear here as you and your agents work.</div>
+      ) : (
+        days.map(([day, list]) => (
+          <section key={day}>
+            <h2 className="history-day">{day}</h2>
+            <ul className="rows">
+              {list.map((c) => (
+                <ChangeItem key={c.id} change={c} model={model} isLatest={c.id === latestId} />
+              ))}
+            </ul>
+          </section>
+        ))
+      )}
+      {query.hasNextPage && (
+        <button type="button" className="mini-button load-more" disabled={query.isFetchingNextPage} onClick={() => query.fetchNextPage()}>
+          {query.isFetchingNextPage ? 'Loading…' : 'Show older changes'}
+        </button>
+      )}
+    </>
+  );
+};
