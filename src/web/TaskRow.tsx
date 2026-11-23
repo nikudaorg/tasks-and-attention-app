@@ -141,29 +141,31 @@ export const TaskRow = ({
       }`} data-task-id={task.id} aria-current={selected ? 'true' : undefined}>
       <CheckButton view={view} />
       <StarButton view={view} />
-      <button type="button" className="title" onClick={onOpen} aria-expanded={false}>
-        {task.title}
-      </button>
-      <span className="meta">
-        {task.notes.trim() !== '' && (
-          <span className="notes-mark" title="Has notes">
-            <StickyNote size={14} />
-          </span>
-        )}
-        <SchedulePill view={view} />
-        <StatusPill view={view} model={model} />
-        {showList && <ListPill listId={task.listId} model={model} />}
-        {due && (
-          <span className="row-actions">
-            <button type="button" className="mini-button amber" title={`Review again later (${hint('reviewed')})`} onClick={() => actions.markReviewed.mutate({ id: task.id })}>
-              Still waiting
-            </button>
-            <button type="button" className="mini-button" onClick={() => actions.reopenTask.mutate({ id: task.id })}>
-              Not anymore
-            </button>
-          </span>
-        )}
-      </span>
+      <div className="row-body">
+        <button type="button" className="title" onClick={onOpen} aria-expanded={false}>
+          {task.title}
+        </button>
+        <span className="meta">
+          {task.notes.trim() !== '' && (
+            <span className="notes-mark" title="Has notes">
+              <StickyNote size={14} />
+            </span>
+          )}
+          <SchedulePill view={view} />
+          <StatusPill view={view} model={model} />
+          {showList && <ListPill listId={task.listId} model={model} />}
+          {due && (
+            <span className="row-actions">
+              <button type="button" className="mini-button amber" title={`Review again later (${hint('reviewed')})`} onClick={() => actions.markReviewed.mutate({ id: task.id })}>
+                Still waiting
+              </button>
+              <button type="button" className="mini-button" onClick={() => actions.reopenTask.mutate({ id: task.id })}>
+                Not anymore
+              </button>
+            </span>
+          )}
+        </span>
+      </div>
     </li>
   );
 };

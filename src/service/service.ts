@@ -40,7 +40,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-const quote = (title: string): string => `“${title.length > 60 ? `${title.slice(0, 57)}…` : title}”`;
+const quote = (title: string): string => `“${title}”`;
 
 const commit = <V>(summary: string, value: V) => ({ kind: 'commit', summary, value }) as const;
 const abort = <E>(error: E) => ({ kind: 'abort', error }) as const;

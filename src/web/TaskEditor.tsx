@@ -168,7 +168,7 @@ export const TaskEditor = ({
     card.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, []);
 
-  const titleInput = useRef<HTMLInputElement>(null);
+  const titleInput = useRef<HTMLTextAreaElement>(null);
   const listSelect = useRef<HTMLSelectElement>(null);
   const nextStepInput = useRef<HTMLInputElement>(null);
   const deleteButton = useRef<HTMLButtonElement>(null);
@@ -230,17 +230,23 @@ export const TaskEditor = ({
         <div className="editor-top">
           <CheckButton view={view} />
           <StarButton view={view} />
-          <input
-            ref={titleInput}
-            className="editor-title"
-            aria-label="Title"
-            value={title.draft}
-            onChange={(e) => title.setDraft(e.target.value)}
-            onBlur={title.commit}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') e.currentTarget.blur();
-            }}
-          />
+          <span className="editor-title-field" data-value={title.draft}>
+            <textarea
+              ref={titleInput}
+              className="editor-title"
+              aria-label="Title"
+              rows={1}
+              value={title.draft}
+              onChange={(e) => title.setDraft(e.target.value.replace(/\s*\n\s*/g, ' '))}
+              onBlur={title.commit}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter') return;
+                // Ctrl/⌘+Enter goes on to the save-and-close shortcut, which skips prevented events.
+                if (!e.ctrlKey && !e.metaKey) e.preventDefault();
+                e.currentTarget.blur();
+              }}
+            />
+          </span>
           <button type="button" className="icon-button" aria-label="Close" title="Close (Esc)" onClick={onClose}>
             <X size={16} />
           </button>

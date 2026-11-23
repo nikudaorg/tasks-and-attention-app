@@ -156,7 +156,7 @@ kbd {
 
 .rows { list-style: none; margin: 0; padding: 0; }
 .row {
-  display: flex; align-items: center; gap: 8px;
+  display: flex; align-items: flex-start; gap: 8px;
   min-height: 38px; padding: 4px 6px;
   border-bottom: 1px solid var(--line);
   cursor: default;
@@ -164,14 +164,20 @@ kbd {
 }
 .row:hover { background: var(--row-hover); }
 .row.is-selected { background: var(--blue-tint); box-shadow: inset 0 0 0 1px var(--blue-line); border-radius: 5px; }
+/* Long titles wrap: the buttons stay on the first line, and the pills drop below when they don't fit beside it. */
+.row > .check { margin-top: 5px; }
+.row > .star { margin-top: 4px; }
+.row-body { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 12px; }
 .row .title {
-  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  flex: 1 1 auto; min-width: 0; max-width: 100%; overflow-wrap: anywhere;
   border: 0; background: transparent; text-align: left; padding: 4px 0; cursor: pointer;
 }
 .row.is-done .title { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--ink-4); }
 .row.is-blocked .title { color: var(--ink-2); }
-.row .meta { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-.row .row-actions { display: flex; gap: 4px; }
+.row .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; min-width: 0; max-width: 100%; }
+.row .meta .pill { margin-block: 4px; }
+.row .meta .notes-mark { margin-block: 7px; }
+.row .row-actions { display: flex; gap: 4px; margin-block: 2px; }
 .row .notes-mark { color: var(--ink-4); display: inline-flex; }
 
 .check {
@@ -203,6 +209,11 @@ kbd {
   overflow: hidden; text-overflow: ellipsis;
 }
 .pill svg { flex-shrink: 0; }
+.pill.waiting, .pill.due, .pill.blocked {
+  align-items: flex-start; height: auto; min-height: 20px; max-width: 100%; padding-block: 2px;
+  line-height: 16px; white-space: normal; overflow-wrap: anywhere;
+}
+:is(.pill.waiting, .pill.due, .pill.blocked) svg { margin-top: 2px; }
 .pill.waiting { background: var(--amber-tint); color: var(--amber); }
 .pill.due { background: var(--amber-fill); color: #1f1200; }
 .pill.blocked { background: var(--violet-tint); color: var(--violet); }
@@ -247,10 +258,14 @@ kbd {
   from { opacity: 0.4; transform: translateY(-4px) scale(0.995); box-shadow: 0 0 0 rgb(0 0 0 / 0); }
 }
 .editor-top { display: flex; align-items: flex-start; gap: 8px; }
-.editor-title {
-  flex: 1; border: 0; outline: 0; padding: 0; font-size: 16.5px; font-weight: 600; letter-spacing: -0.01em;
-  background: transparent; min-width: 0;
+/* The ::after copy of the text sizes the grid cell, so the textarea on top of it grows with its content. */
+.editor-title-field { flex: 1; min-width: 0; display: grid; }
+.editor-title-field::after { content: attr(data-value) ' '; visibility: hidden; }
+.editor-title-field::after, .editor-title {
+  grid-area: 1 / 1; min-width: 0; padding: 0; font-size: 16.5px; font-weight: 600; letter-spacing: -0.01em;
+  white-space: pre-wrap; overflow-wrap: anywhere;
 }
+.editor-title { border: 0; outline: 0; resize: none; overflow: hidden; background: transparent; }
 .editor-top .check, .editor-top .star { margin-top: 3px; }
 .editor-notes {
   display: block; width: 100%; margin: 8px 0 12px 26px; width: calc(100% - 26px);
@@ -288,15 +303,15 @@ kbd {
 .inline-text { color: var(--ink-2); font-size: 13px; }
 
 .chip {
-  display: inline-flex; align-items: center; gap: 6px; max-width: 260px;
-  height: 26px; padding: 0 6px 0 9px; border-radius: 6px;
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
+  min-height: 26px; padding: 2px 6px 2px 9px; border-radius: 6px;
   background: var(--surface-2); border: 1px solid var(--line-strong); font-size: 13px;
 }
-.chip .chip-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; background: none; padding: 0; text-align: left; cursor: pointer; }
+.chip .chip-text { min-width: 0; overflow-wrap: anywhere; border: 0; background: none; padding: 0; text-align: left; cursor: pointer; }
 .chip .chip-text:hover { color: var(--blue-strong); text-decoration: underline; text-underline-offset: 2px; }
 .chip.is-done .chip-text { text-decoration: line-through; color: var(--ink-3); }
 .chip.blocking { background: var(--violet-tint); border-color: var(--violet-line); }
-.chip .icon-button { width: 18px; height: 18px; }
+.chip .icon-button { flex-shrink: 0; width: 18px; height: 18px; }
 
 .picker { position: relative; }
 .picker-pop {
@@ -309,7 +324,8 @@ kbd {
   background: transparent; text-align: left;
 }
 .picker-option:hover, .picker-option[data-active='true'] { background: var(--blue-tint); }
-.picker-option .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker-option .label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.picker-option .pill { flex-shrink: 0; max-width: 120px; }
 .picker-empty { padding: 8px; color: var(--ink-3); font-size: 13px; }
 
 .editor-foot {
@@ -343,14 +359,15 @@ kbd {
 .change-row .restore { opacity: 0; transition: opacity 120ms; }
 .change-row:hover .restore, .change-row .restore:focus-visible, .change-row .restore[aria-expanded='true'] { opacity: 1; }
 @media (hover: none) { .change-row .restore { opacity: 1; } }
-.change-summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; background: none; padding: 4px 0; text-align: left; }
+.change-summary { flex: 1; min-width: 0; overflow-wrap: anywhere; border: 0; background: none; padding: 4px 0; text-align: left; }
 .source { flex-shrink: 0; }
 .source.ui { background: var(--surface-2); color: var(--ink-2); }
 .source.agent { background: var(--blue-tint); color: var(--blue-strong); }
 .source.restore, .source.undo { background: var(--green-tint); color: var(--green); }
 .change-detail { margin: 0 6px 10px 80px; padding: 10px 12px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line); font-size: 13px; }
 .diff-line { display: flex; gap: 8px; padding: 2px 0; }
-.diff-line .what { color: var(--ink-3); min-width: 90px; }
+.diff-line > * { min-width: 0; overflow-wrap: anywhere; }
+.diff-line .what { color: var(--ink-3); min-width: 90px; flex-shrink: 0; }
 .diff-old { color: var(--red); text-decoration: line-through; text-decoration-color: rgb(255 107 107 / 0.5); }
 .diff-new { color: var(--green); }
 .restore-confirm {
@@ -406,6 +423,9 @@ kbd {
   .fields { margin-left: 0; }
   .editor-notes { margin-left: 0; width: 100%; }
   .editor { margin-inline: -4px; }
+  .change-row { flex-wrap: wrap; gap: 2px 10px; }
+  .change-row .source { margin-right: auto; }
+  .change-summary { order: 1; flex-basis: 100%; }
   .change-detail, .restore-confirm { margin-left: 6px; }
 }
 
@@ -469,10 +489,11 @@ kbd {
 .now-top { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
 .now-label { font-size: 13px; font-weight: 700; color: var(--blue-strong); }
 .now-time { font-size: 13px; color: var(--ink-2); }
-.now-meta { margin-left: auto; display: flex; gap: 6px; }
-.now-main { display: flex; align-items: center; gap: 12px; margin: 10px 0 4px; }
-.now-main .check { width: 22px; height: 22px; }
+.now-meta { margin-left: auto; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.now-main { display: flex; align-items: flex-start; gap: 12px; margin: 10px 0 4px; }
+.now-main .check { width: 22px; height: 22px; margin-top: 2px; }
 .now-title {
+  min-width: 0; overflow-wrap: anywhere;
   border: 0; background: none; padding: 0; text-align: left; cursor: pointer;
   font-size: 21px; font-weight: 700; letter-spacing: -0.015em; line-height: 1.25; color: var(--ink);
 }

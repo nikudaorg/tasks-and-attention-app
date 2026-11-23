@@ -30,7 +30,7 @@ List colours come from eight named swatches (`.c-blue` … `.c-slate`). Each def
 ## Type and density
 
 - System UI stack, 14px base. Page titles are 22px/700, section heads 13px/700, field labels 12.5px/600 in `--ink-3`.
-- Task rows are 38px tall with hairline separators (`--line`). Numerals use tabular figures (`.num`).
+- Task rows are at least 38px tall. Task names always wrap, never truncate: the check and star stay on the first line, and the pills move below the name when they don't fit beside it. Rows have hairline separators (`--line`). Numerals use tabular figures (`.num`).
 
 ## Components
 
