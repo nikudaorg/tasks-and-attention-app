@@ -1,6 +1,6 @@
 import { useMutation } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { invalidateAll, trpc } from './client.ts';
+import { invalidateAll, isUnauthorized, trpc } from './client.ts';
 
 type Toast = { readonly id: number; readonly tone: 'info' | 'error'; readonly text: string };
 
@@ -36,7 +36,10 @@ const useCreateActions = () => {
   const toast = useToast();
   const handlers = {
     onSuccess: () => invalidateAll(),
-    onError: (error: { message: string }) => toast('error', error.message),
+    onError: (error: { message: string }) => {
+      if (isUnauthorized(error)) toast('error', 'That change was not saved, because your token no longer works.');
+      else toast('error', error.message);
+    },
   };
   return {
     createTask: useMutation(trpc.createTask.mutationOptions(handlers)),

@@ -2,17 +2,13 @@ import { QueryClient } from '@tanstack/react-query';
 import { createTRPCClient, httpBatchLink, TRPCClientError } from '@trpc/client';
 import { createTRPCOptionsProxy } from '@trpc/tanstack-react-query';
 import type { AppRouter } from '../api/index.ts';
+import { createSession } from './session.ts';
 
-const TOKEN_KEY = 'todo-app.token';
-
-export const tokenStore = {
-  read: (): string | null => localStorage.getItem(TOKEN_KEY),
-  write: (token: string): void => localStorage.setItem(TOKEN_KEY, token),
-  clear: (): void => localStorage.removeItem(TOKEN_KEY),
+/** The server rejects the token before tRPC sees the request, so only the raw response tells. */
+export const isUnauthorized = (error: unknown): boolean => {
+  const response = error instanceof TRPCClientError ? error.meta?.['response'] : undefined;
+  return response instanceof Response && response.status === 401;
 };
-
-export const isUnauthorized = (error: unknown): boolean =>
-  error instanceof TRPCClientError && error.data?.httpStatus === 401;
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -20,8 +16,18 @@ export const queryClient = new QueryClient({
   },
 });
 
+const trpcUrl = `${import.meta.env.BASE_URL}trpc`;
+
+export const session = createSession({
+  storage: localStorage,
+  request: (input, init) => fetch(input, init),
+  checkUrl: `${trpcUrl}/state`,
+  onSignedOut: () => queryClient.clear(),
+});
+window.addEventListener('storage', session.storageChanged);
+
 const client = createTRPCClient<AppRouter>({
-  links: [httpBatchLink({ url: `${import.meta.env.BASE_URL}trpc`, headers: () => ({ authorization: `Bearer ${tokenStore.read() ?? ''}` }) })],
+  links: [httpBatchLink({ url: trpcUrl, fetch: (input, init) => session.fetch(input, init as RequestInit) })],
 });
 
 export const trpc = createTRPCOptionsProxy<AppRouter>({ client, queryClient });

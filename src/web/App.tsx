@@ -1,10 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { Check, Menu } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { TaskId, ViewClock } from '../domain/index.ts';
 import { ClockProvider, useClock } from './clock.tsx';
 import { ActionsProvider, useActions, useToast } from './actions.tsx';
-import { isUnauthorized, queryClient, tokenStore, trpc } from './client.ts';
+import { session, trpc } from './client.ts';
+import type { Session } from './session.ts';
 import { HistoryView } from './HistoryView.tsx';
 import { buildModel, inViewOf, routeHref, useRoute, type Route } from './model.ts';
 import { Sidebar } from './Sidebar.tsx';
@@ -14,31 +15,59 @@ import { ShortcutHelp } from './ShortcutHelp.tsx';
 import { useShortcuts } from './shortcuts.ts';
 import type { TaskView } from '../service/index.ts';
 
-const Login = ({ onSignedIn, failed }: { onSignedIn: () => void; failed: boolean }) => {
+type LoginProblem = 'wrongToken' | 'tokenRejected' | 'noAnswer';
+
+const loginProblems: Record<LoginProblem, string> = {
+  wrongToken: 'That token is wrong. Check API_TOKEN on the server.',
+  tokenRejected: 'Your saved token no longer works. It may have been changed on the server. Sign in with the new one.',
+  noAnswer: 'Could not check the token because the server did not answer properly. Try again in a moment.',
+};
+
+const Login = ({ reason }: { reason: Extract<Session, { kind: 'signedOut' }>['reason'] }) => {
   const [token, setToken] = useState('');
+  const [checking, setChecking] = useState(false);
+  const [problem, setProblem] = useState<LoginProblem | null>(reason === 'tokenRejected' ? reason : null);
+  const input = useRef<HTMLInputElement>(null);
+
+  const submit = async () => {
+    if (checking) return;
+    setChecking(true);
+    setProblem(null);
+    const result = await session.signIn(token.trim());
+    if (result.kind === 'ok') return;
+    setChecking(false);
+    setProblem(result.kind);
+    input.current?.select();
+  };
+
   return (
     <div className="login">
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          tokenStore.write(token.trim());
-          onSignedIn();
+          void submit();
         }}
       >
         <span className="brand-mark" style={{ width: 32, height: 32, borderRadius: 8 }}><Check size={18} strokeWidth={3} /></span>
         <h1>Sign in</h1>
         <p>Paste the API token from the server’s <code>.env</code> file.</p>
         <input
+          ref={input}
           autoFocus
           className="text-input"
           type="password"
           aria-label="API token"
+          aria-invalid={problem === 'wrongToken'}
+          aria-describedby="login-problem"
           placeholder="API token"
           value={token}
-          onChange={(e) => setToken(e.target.value)}
+          onChange={(e) => {
+            setToken(e.target.value);
+            setProblem(null);
+          }}
         />
-        {failed && <span className="error" role="alert">That token was not accepted. Check API_TOKEN on the server.</span>}
-        <button type="submit" className="primary-button" disabled={token.trim() === ''}>Sign in</button>
+        {problem !== null && <span id="login-problem" className="error" role="alert">{loginProblems[problem]}</span>}
+        <button type="submit" className="primary-button" disabled={checking || token.trim() === ''}>{checking ? 'Checking…' : 'Sign in'}</button>
       </form>
     </div>
   );
@@ -59,7 +88,7 @@ const visibleOn = (route: Route, view: TaskView, clock: ViewClock): boolean => {
 const visibleTaskIds = (): TaskId[] =>
   [...document.querySelectorAll<HTMLElement>('.main [data-task-id]')].map((el) => el.dataset['taskId'] as TaskId);
 
-const Workspace = ({ onLogout }: { onLogout: () => void }) => {
+const Workspace = () => {
   const route = useRoute();
   const clock = useClock();
   const actions = useActions();
@@ -74,10 +103,6 @@ const Workspace = ({ onLogout }: { onLogout: () => void }) => {
   const lastIndex = useRef(0);
   /** A task we are navigating to; it is not on screen until the route changes. */
   const jumpingTo = useRef<TaskId | null>(null);
-
-  useEffect(() => {
-    if (isUnauthorized(state.error)) onLogout();
-  }, [state.error, onLogout]);
 
   // Keep the selection on screen: when the selected task leaves the view (done, now waiting,
   // another page), select whatever now sits where it was.
@@ -205,7 +230,7 @@ const Workspace = ({ onLogout }: { onLogout: () => void }) => {
 
   return (
     <div className={`shell${menuOpen ? ' menu-open' : ''}`}>
-      <Sidebar route={route} model={model} onNavigate={() => setMenuOpen(false)} onLogout={onLogout} onShowHelp={() => setHelpOpen(true)} />
+      <Sidebar route={route} model={model} onNavigate={() => setMenuOpen(false)} onLogout={session.signOut} onShowHelp={() => setHelpOpen(true)} />
       {menuOpen && <div className="scrim" onClick={() => setMenuOpen(false)} />}
       <main className="main">
         <div className="main-inner">
@@ -234,22 +259,12 @@ const Workspace = ({ onLogout }: { onLogout: () => void }) => {
 };
 
 export const App = () => {
-  const [signedIn, setSignedIn] = useState(() => tokenStore.read() !== null);
-  const [failed, setFailed] = useState(false);
-  const logout = useMemo(
-    () => () => {
-      setFailed(tokenStore.read() !== null);
-      tokenStore.clear();
-      queryClient.clear();
-      setSignedIn(false);
-    },
-    [],
-  );
-  if (!signedIn) return <Login failed={failed} onSignedIn={() => { setFailed(false); setSignedIn(true); }} />;
+  const current = useSyncExternalStore(session.subscribe, session.current);
+  if (current.kind === 'signedOut') return <Login reason={current.reason} />;
   return (
     <ActionsProvider>
       <ClockProvider>
-        <Workspace onLogout={logout} />
+        <Workspace />
       </ClockProvider>
     </ActionsProvider>
   );
