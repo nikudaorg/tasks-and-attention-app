@@ -14,7 +14,7 @@ import {
   type Route,
 } from './model.ts';
 import { DEFAULT_REVIEW_DAYS, TaskEditor, type EditorFocus } from './TaskEditor.tsx';
-import { ReviewEvery } from './ReviewEvery.tsx';
+import { ReviewEvery, type IntervalInput } from './ReviewEvery.tsx';
 import { TaskRow } from './TaskRow.tsx';
 
 type Section = { readonly key: string; readonly title: string | null; readonly tone?: 'due'; readonly tasks: readonly TaskView[] };
@@ -77,6 +77,7 @@ const sectionsFor = (route: Route, model: Model): readonly Section[] => {
 };
 
 export const QUICK_ADD_ID = 'quick-add-input';
+const REVIEW_INPUT_ID = 'quick-add-review';
 
 type QuickAddMode =
   | { readonly kind: 'plain'; readonly placeholder: string; readonly listId: ListId | null; readonly focused: boolean }
@@ -86,7 +87,8 @@ const QuickAdd = ({ mode }: { mode: QuickAddMode }) => {
   const actions = useActions();
   const [title, setTitle] = useState('');
   const [waitingFor, setWaitingFor] = useState('');
-  const [reviewEveryDays, setReviewEveryDays] = useState(DEFAULT_REVIEW_DAYS);
+  const [review, setReview] = useState<IntervalInput>({ kind: 'valid', days: DEFAULT_REVIEW_DAYS });
+  const [lastValidDays, setLastValidDays] = useState(DEFAULT_REVIEW_DAYS);
   const input = useRef<HTMLInputElement>(null);
   const waitingInput = useRef<HTMLInputElement>(null);
 
@@ -98,7 +100,11 @@ const QuickAdd = ({ mode }: { mode: QuickAddMode }) => {
         waitingInput.current?.focus();
         return;
       }
-      actions.createTask.mutate({ title: t, waiting: { waitingFor: waitingFor.trim(), reviewEveryDays } });
+      if (review.kind === 'invalid') {
+        document.getElementById(REVIEW_INPUT_ID)?.focus();
+        return;
+      }
+      actions.createTask.mutate({ title: t, waiting: { waitingFor: waitingFor.trim(), reviewEveryDays: review.days } });
       setWaitingFor('');
     } else {
       actions.createTask.mutate({
@@ -138,7 +144,16 @@ const QuickAdd = ({ mode }: { mode: QuickAddMode }) => {
         />
       )}
       {mode.kind === 'waiting' && (
-        <ReviewEvery id="quick-add-review" days={reviewEveryDays} commit="onEveryChange" onChange={setReviewEveryDays} onKeyDown={onKey} />
+        <ReviewEvery
+          id={REVIEW_INPUT_ID}
+          days={lastValidDays}
+          commit="onEveryChange"
+          onChange={(input) => {
+            setReview(input);
+            if (input.kind === 'valid') setLastValidDays(input.days);
+          }}
+          onKeyDown={onKey}
+        />
       )}
       <span className="hint"><kbd>N</kbd> new · <kbd>↵</kbd> add · <kbd>?</kbd> shortcuts</span>
     </div>

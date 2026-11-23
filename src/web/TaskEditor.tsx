@@ -6,7 +6,7 @@ import { useActions } from './actions.tsx';
 import { dateTime, plural, relativeDay, shortDate } from './format.ts';
 import type { Model } from './model.ts';
 import { CheckButton, StarButton } from './TaskRow.tsx';
-import { ReviewEvery } from './ReviewEvery.tsx';
+import { intervalLength, ReviewEvery } from './ReviewEvery.tsx';
 import { TaskPicker } from './TaskPicker.tsx';
 
 export const DEFAULT_REVIEW_DAYS = 7;
@@ -34,7 +34,8 @@ const WaitingFields = ({ view, onCancel, focusNonce }: { view: TaskView; onCance
   const current = view.task.state.kind === 'waiting' ? view.task.state : null;
   const [waitingFor, setWaitingFor] = useState(current?.waitingFor ?? '');
   const [days, setDays] = useState(current?.reviewEveryDays ?? DEFAULT_REVIEW_DAYS);
-  const valid = waitingFor.trim() !== '';
+  const [daysValid, setDaysValid] = useState(true);
+  const valid = waitingFor.trim() !== '' && daysValid;
 
   const save = (reviewEveryDays: number = days) => {
     const changed = current === null || current.waitingFor !== waitingFor.trim() || current.reviewEveryDays !== reviewEveryDays;
@@ -73,9 +74,11 @@ const WaitingFields = ({ view, onCancel, focusNonce }: { view: TaskView; onCance
           days={days}
           commit={current === null ? 'onEveryChange' : 'onBlur'}
           {...(current === null ? { onKeyDown: onKey } : {})}
-          onChange={(next) => {
-            setDays(next);
-            if (current !== null) save(next);
+          onChange={(input) => {
+            setDaysValid(input.kind === 'valid');
+            if (input.kind === 'invalid') return;
+            setDays(input.days);
+            if (current !== null) save(input.days);
           }}
         />
         {current === null ? (
@@ -96,7 +99,7 @@ const WaitingFields = ({ view, onCancel, focusNonce }: { view: TaskView; onCance
           <span className="field-label">Check in</span>
           <div className="field-value">
             <button type="button" className="mini-button amber" onClick={() => actions.markReviewed.mutate({ id: view.task.id })}>
-              Still waiting, ask again in {plural(current.reviewEveryDays, 'day')}
+              Still waiting, ask again in {intervalLength(current.reviewEveryDays)}
             </button>
           </div>
         </>

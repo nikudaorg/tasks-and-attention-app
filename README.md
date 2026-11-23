@@ -5,7 +5,7 @@
 A personal GTD-style task manager, inspired by NirvanaHQ but simpler. Self-hosted, single user, with an API for AI agents.
 
 - **Next**: open tasks you can do now.
-- **Waiting**: tasks waiting on someone or something. Each has a review interval (every day, every week, … or a custom number of days), chosen when you create it: in the Waiting page's quick add, or with `w` on any task. When the review comes due, the task shows up in Focus and the sidebar badge turns amber. "Still waiting" pushes the next review one interval ahead.
+- **Waiting**: tasks waiting on someone or something. Each has a review interval you type when you create it: `3`, `3d`, `2w` or `1m` (`↑`/`↓` step through common values). Set it in the Waiting page's quick add, or press `w` on any task. When the review comes due, the task shows up in Focus and the sidebar badge turns amber. "Still waiting" pushes the next review one interval ahead.
 - **Blocked**: open tasks whose blockers (other tasks) aren't done yet. Blocking is a graph, so you can build sequences ("Then…" in the task editor) or depend on several tasks at once. Cycles are rejected.
 - **Lists** (e.g. "Buy", "Calls"): group tasks by context. A list says nothing about order; each task in it keeps its own blockers.
 - **Focus**: starred tasks, plus waiting tasks due for review.

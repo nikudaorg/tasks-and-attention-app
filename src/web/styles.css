@@ -439,6 +439,9 @@ kbd {
 .help-foot { margin: 14px 0 0; color: var(--ink-3); font-size: 12.5px; }
 .sidebar-foot kbd { margin-left: auto; }
 
-.review-every { display: inline-flex; align-items: center; gap: 6px; }
-.quick-add .review-every .select { height: 28px; border-color: var(--line-strong); background: var(--surface-2); color: var(--ink-2); }
-.quick-add .review-every .text-input { background: var(--surface-2); }
+.review-every { display: inline-flex; align-items: center; gap: 7px; flex-shrink: 0; }
+.text-input.interval { width: 52px; text-align: center; padding: 0 6px; }
+.text-input.interval[aria-invalid='true'] { border-color: var(--red); box-shadow: 0 0 0 3px var(--red-tint); }
+.interval-hint { font-size: 12.5px; color: var(--ink-3); white-space: nowrap; min-width: 84px; }
+.interval-hint.is-invalid { color: var(--red); }
+.quick-add .text-input.interval { background: var(--surface-2); }
