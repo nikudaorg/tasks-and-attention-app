@@ -199,7 +199,8 @@ export const TaskRow = ({
         slot === 'now' ? ' is-now' : ''
       }`} data-task-id={task.id} aria-current={selected ? 'true' : undefined}>
       <CheckButton view={view} />
-      <DoneThenButton view={view} onDoneThen={onDoneThen} />
+      {/* Finished rows keep the gap, so titles line up with the rows above. */}
+      {isSettled(status.kind) ? <span className="done-then" aria-hidden="true" /> : <DoneThenButton view={view} onDoneThen={onDoneThen} />}
       <StarButton view={view} />
       <div className="row-body">
         <button type="button" className="title" onClick={onOpen} aria-expanded={false}>

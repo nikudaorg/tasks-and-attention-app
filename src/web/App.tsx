@@ -8,7 +8,7 @@ import { session, trpc } from './client.ts';
 import type { Session } from './session.ts';
 import { ListDragging } from './dragging.tsx';
 import { HistoryView } from './HistoryView.tsx';
-import { buildModel, inViewOf, routeHref, useRoute, type Route } from './model.ts';
+import { buildModel, doneWithinDay, inViewOf, routeHref, useRoute, type Route } from './model.ts';
 import { Sidebar } from './Sidebar.tsx';
 import { QUICK_ADD_ID, TaskPage, type Expanded } from './TaskPage.tsx';
 import type { EditorIntent } from './TaskEditor.tsx';
@@ -84,7 +84,7 @@ const visibleOn = (route: Route, view: TaskView, clock: ViewClock): boolean => {
     case 'list':
       return view.task.listId === route.id;
     case 'view':
-      return inViewOf(route.view, clock)(view);
+      return inViewOf(route.view, clock)(view) || (route.view === 'next' && doneWithinDay(view, clock.now));
     case 'history':
       return false;
   }
@@ -116,8 +116,13 @@ const Workspace = () => {
   const routeKey = routeHref(route);
   const unblocked = useUnblocked(model?.byId ?? null, routeKey, visibleTaskIds);
   const lastRouteKey = useRef(routeKey);
+  const watched = useRef<{ readonly id: TaskId; readonly done: boolean } | null>(null);
   useEffect(() => {
     const ids = visibleTaskIds();
+    const isDone = (id: TaskId) => model?.byId.get(id)?.status.kind === 'done';
+    // Finishing a task moves it to the bottom of its list; the selection stays up here, on the next thing to do.
+    const justDone = selectedId !== null && watched.current?.id === selectedId && !watched.current.done && isDone(selectedId);
+    watched.current = selectedId === null ? null : { id: selectedId, done: isDone(selectedId) };
     const changedPage = lastRouteKey.current !== routeKey;
     lastRouteKey.current = routeKey;
     if (changedPage && jumpingTo.current === null) {
@@ -129,12 +134,12 @@ const Workspace = () => {
       if (!ids.includes(jumpingTo.current)) return;
       jumpingTo.current = null;
     }
-    if (selectedId !== null && ids.includes(selectedId)) {
+    if (selectedId !== null && ids.includes(selectedId) && !justDone) {
       lastIndex.current = ids.indexOf(selectedId);
       document.querySelector(`.main [data-task-id="${selectedId}"]`)?.scrollIntoView({ block: 'nearest' });
       return;
     }
-    if (expanded !== null && !ids.includes(expanded.id)) {
+    if (expanded !== null && (!ids.includes(expanded.id) || (justDone && expanded.id === selectedId))) {
       const moved = model?.byId.get(expanded.id);
       if (moved !== undefined && moved.task.id === justAdded.current && !isSettled(moved.status.kind)) {
         jumpingTo.current = moved.task.id;
@@ -143,7 +148,9 @@ const Workspace = () => {
       }
       setExpanded(null);
     }
-    if (selectedId !== null) setSelectedId(ids[Math.min(lastIndex.current, ids.length - 1)] ?? null);
+    if (selectedId === null) return;
+    const fromHere = [...ids.slice(lastIndex.current), ...ids.slice(0, lastIndex.current).reverse()];
+    setSelectedId((justDone ? fromHere.find((id) => !isDone(id)) : fromHere[0]) ?? null);
   }, [model, routeKey, selectedId, expanded]);
 
   const open = (id: TaskId, intent: EditorIntent = 'none') => {

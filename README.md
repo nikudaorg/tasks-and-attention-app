@@ -4,7 +4,7 @@
 
 A personal GTD-style task manager, inspired by NirvanaHQ but simpler. Self-hosted, single user, with an API for AI agents.
 
-- **Next**: open tasks you can do now.
+- **Next**: open tasks you can do now. Finished tasks stay for 24 hours, crossed out at the bottom of their list.
 - **Waiting**: tasks waiting on someone or something. Each has a review interval you type when you create it: `3`, `3d`, `2w` or `1m` (`↑`/`↓` step through common values). Set it in the Waiting page's quick add, or press `w` on any task. When the review comes due, the task shows up in Focus and the sidebar badge turns amber. "Still waiting" pushes the next review one interval ahead.
 - **Blocked**: open tasks whose blockers (other tasks) aren't done yet. Blocking is a graph, so you can build sequences ("Then…" in the task editor) or depend on several tasks at once. Cycles are rejected. When finishing a task unblocks another, the freed task carries an "Unblocked" badge until you leave the first page you see it on.
 - **Lists** (e.g. "Buy", "Calls"): group tasks by context. A list says nothing about order; each task in it keeps its own blockers. On every page except Done, a list's tasks are nested under its name. Drag a task onto another list (in the page, the sidebar, or the bar that appears while dragging) to move it; on touch, press and hold first.

@@ -12,6 +12,7 @@ import {
   byNextReview,
   byReminder,
   byScheduleStart,
+  doneWithinDay,
   groupByList,
   inViewOf,
   reminderDue,
@@ -43,7 +44,7 @@ type Section = {
 
 export const viewMeta: Record<TaskViewName, { title: string; icon: ReactNode; blurb: string }> = {
   focus: { title: 'Focus', icon: <Star size={20} className="icon-focus" fill="currentColor" />, blurb: 'What is happening now, the rest of today, check-ins that are due, and starred tasks.' },
-  next: { title: 'Next', icon: <ArrowRightCircle size={20} className="icon-next" />, blurb: 'Everything you can do right now. Nothing here is waiting or blocked.' },
+  next: { title: 'Next', icon: <ArrowRightCircle size={20} className="icon-next" />, blurb: 'Everything you can do right now. Nothing here is waiting or blocked. Finished tasks stay for a day.' },
   waiting: { title: 'Waiting', icon: <Hourglass size={20} className="icon-waiting" />, blurb: 'Out of your hands for now. Each one comes back for review on schedule.' },
   blocked: { title: 'Blocked', icon: <Link2 size={20} className="icon-blocked" />, blurb: 'Tasks that wait for other tasks. They move to Next when their blockers are done.' },
   maybe: { title: 'Maybe', icon: <Lightbulb size={20} className="icon-maybe" />, blurb: 'Things you may never do but want to keep in sight. Ones with a reminder come back to Next on that day.' },
@@ -107,7 +108,16 @@ const sectionsFor = (route: Exclude<Route, { kind: 'history' }>, model: Model, c
       const offered = tasks.filter(reminderDue);
       return [
         { key: 'offered', title: 'From Maybe', tone: 'offered', tasks: offered.sort(byReminder) },
-        { key: 'all', title: null, tone: 'plain', tasks: tasks.filter((v) => !reminderDue(v)).sort(byFocusThenAge) },
+        {
+          key: 'all',
+          title: null,
+          tone: 'plain',
+          // Recently finished tasks come last, so they end up at the bottom of their list.
+          tasks: [
+            ...tasks.filter((v) => !reminderDue(v)).sort(byFocusThenAge),
+            ...all.filter((v) => doneWithinDay(v, clock.view.now)).sort(byCompletedDesc),
+          ],
+        },
       ];
     }
     case 'maybe':
@@ -334,7 +344,7 @@ const Sublist = ({ section, list, count, children }: { section: string; list: Li
     <li ref={drop.ref} className={`sublist${drop.isTarget ? ' is-target' : ''}`}>
       <a className={`sublist-head c-${list.color}`} href={routeHref({ kind: 'list', id: list.id })} title={`Open list ${list.name}`}>
         <span className="list-dot" />
-        {list.name} <span className="count num">{count}</span>
+        {list.name} {count > 0 && <span className="count num">{count}</span>}
       </a>
       <ul className="rows">{children}</ul>
     </li>
@@ -361,7 +371,7 @@ const SublistedRows = ({
       {groups.length > 0 && (
         <ul className="sublists">
           {groups.map((g) => (
-            <Sublist key={g.list.id} section={section.key} list={g.list} count={g.tasks.length}>
+            <Sublist key={g.list.id} section={section.key} list={g.list} count={g.tasks.filter((v) => v.status.kind !== 'done').length}>
               {g.tasks.map(renderTask)}
             </Sublist>
           ))}

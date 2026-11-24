@@ -113,3 +113,9 @@ export const groupByList = (tasks: readonly TaskView[], model: Model): Grouped =
     .map((list) => ({ list, tasks: tasks.filter((v) => v.task.listId === list.id) }))
     .filter((g) => g.tasks.length > 0),
 });
+
+const DAY_MS = 86_400_000;
+
+/** Finished in the last 24 hours: Next keeps showing it, crossed out. */
+export const doneWithinDay = (v: TaskView, now: Timestamp): boolean =>
+  v.task.state.kind === 'done' && Date.parse(v.task.state.completedAt) > Date.parse(now) - DAY_MS;
