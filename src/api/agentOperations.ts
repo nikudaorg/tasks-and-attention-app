@@ -13,6 +13,7 @@ import {
   addNextStepInput,
   createListInput,
   createTaskInput,
+  setMaybeInput,
   setWaitingInput,
   taskIdInput,
   updateTaskInput,
@@ -61,7 +62,8 @@ export const agentOperations = {
   list_tasks: operation({
     description:
       'List tasks. `view` narrows to one built-in view: focus (starred, plus waiting tasks due for review), ' +
-      'next (open and not blocked), waiting, blocked (open with unfinished blockers), done. Omit `view` for all tasks. ' +
+      'next (open and not blocked, plus maybe tasks whose reminder is due), waiting, blocked (open with unfinished blockers), ' +
+      'maybe (undecided, kept in sight), done, archive (decided against for good). Omit `view` for all tasks. ' +
       'Focus also includes unfinished tasks scheduled to start within the next 24 hours, or earlier and not done yet. ' +
       'Each task has `scheduleState`: upcoming, now (its slot is running) or over, or null when unscheduled.',
     input: z.object({ view: taskViewNameSchema.optional(), listId: listIdSchema.optional() }),
@@ -87,13 +89,14 @@ export const agentOperations = {
     },
   }),
   create_task: operation({
-    description: 'Create a task. It can start in a list, blocked by other tasks, or already waiting on something.',
+    description: 'Create a task. It can start in a list, blocked by other tasks, already waiting on something, or in Maybe.',
     input: createTaskInput,
     readOnly: false,
     run: (service, source, input) => taskOutcome(service, toOutcome(service.createTask(source, input))),
   }),
   update_task: operation({
-    description: 'Edit a task. Only the fields you pass change. `blockedBy` replaces the whole set of blockers.',
+    description: 'Edit a task. Only the fields you pass change. `blockedBy` replaces the whole set of blockers. ' +
+      'Starring or scheduling a maybe or archived task makes it open.',
     input: updateTaskInput,
     readOnly: false,
     run: (service, source, input) => taskOutcome(service, toOutcome(service.updateTask(source, input))),
@@ -105,7 +108,7 @@ export const agentOperations = {
     run: (service, source, input) => taskOutcome(service, toOutcome(service.completeTask(source, input.id))),
   }),
   reopen_task: operation({
-    description: 'Make a done or waiting task open again.',
+    description: 'Make a done, waiting, maybe or archived task open again.',
     input: taskIdInput,
     readOnly: false,
     run: (service, source, input) => taskOutcome(service, toOutcome(service.reopenTask(source, input.id))),
@@ -116,6 +119,20 @@ export const agentOperations = {
     input: setWaitingInput,
     readOnly: false,
     run: (service, source, input) => taskOutcome(service, toOutcome(service.setWaiting(source, input))),
+  }),
+  set_maybe: operation({
+    description:
+      'Put a task in Maybe: undecided whether it will ever be done, but kept in sight. With `remindAt`, it is offered in Next ' +
+      'at that time. Also changes the reminder of a task already in Maybe. Removes its star and time slot.',
+    input: setMaybeInput,
+    readOnly: false,
+    run: (service, source, input) => taskOutcome(service, toOutcome(service.setMaybe(source, input))),
+  }),
+  archive_task: operation({
+    description: 'Archive a task the user has decided never to do. It stops blocking other tasks. reopen_task brings it back.',
+    input: taskIdInput,
+    readOnly: false,
+    run: (service, source, input) => taskOutcome(service, toOutcome(service.archiveTask(source, input.id))),
   }),
   mark_reviewed: operation({
     description: 'Record that a waiting task was checked on and is still waiting. Moves its next review one interval ahead.',

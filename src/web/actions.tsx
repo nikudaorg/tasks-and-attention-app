@@ -48,6 +48,8 @@ const useCreateActions = () => {
     completeTask: useMutation(trpc.completeTask.mutationOptions(handlers)),
     reopenTask: useMutation(trpc.reopenTask.mutationOptions(handlers)),
     setWaiting: useMutation(trpc.setWaiting.mutationOptions(handlers)),
+    setMaybe: useMutation(trpc.setMaybe.mutationOptions(handlers)),
+    archiveTask: useMutation(trpc.archiveTask.mutationOptions(handlers)),
     markReviewed: useMutation(trpc.markReviewed.mutationOptions(handlers)),
     deleteTask: useMutation(trpc.deleteTask.mutationOptions(handlers)),
     createList: useMutation(trpc.createList.mutationOptions(handlers)),

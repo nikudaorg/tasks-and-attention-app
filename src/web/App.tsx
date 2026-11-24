@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { Check, Menu } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { TaskId, ViewClock } from '../domain/index.ts';
+import { homeView, type TaskId, type ViewClock } from '../domain/index.ts';
 import { ClockProvider, useClock } from './clock.tsx';
 import { ActionsProvider, useActions, useToast } from './actions.tsx';
 import { session, trpc } from './client.ts';
 import type { Session } from './session.ts';
+import { ListDragging } from './dragging.tsx';
 import { HistoryView } from './HistoryView.tsx';
 import { buildModel, inViewOf, routeHref, useRoute, type Route } from './model.ts';
 import { Sidebar } from './Sidebar.tsx';
@@ -142,7 +143,7 @@ const Workspace = () => {
     open(id);
     if (!visibleOn(route, view, clock.view)) {
       jumpingTo.current = id;
-      location.hash = routeHref({ kind: 'view', view: view.status.kind });
+      location.hash = routeHref({ kind: 'view', view: homeView(view.status) });
     }
   };
 
@@ -195,7 +196,9 @@ const Workspace = () => {
           goNext: go({ kind: 'view', view: 'next' }),
           goWaiting: go({ kind: 'view', view: 'waiting' }),
           goBlocked: go({ kind: 'view', view: 'blocked' }),
+          goMaybe: go({ kind: 'view', view: 'maybe' }),
           goDone: go({ kind: 'view', view: 'done' }),
+          goArchive: go({ kind: 'view', view: 'archive' }),
           goHistory: go({ kind: 'history' }),
           down: move(1),
           up: move(-1),
@@ -211,6 +214,11 @@ const Workspace = () => {
               : toast('info', 'Only waiting tasks have reviews. Press W to mark this one as waiting.'),
           ),
           waiting: onSelected((v) => open(v.task.id, 'waiting')),
+          maybe: onSelected((v) => open(v.task.id, 'maybe')),
+          archive: onSelected((v) =>
+            (v.status.kind === 'archived' ? actions.reopenTask : actions.archiveTask).mutate({ id: v.task.id }),
+          ),
+          putInNext: onSelected((v) => actions.reopenTask.mutate({ id: v.task.id })),
           schedule: onSelected((v) => open(v.task.id, 'when')),
           blocker: onSelected((v) => open(v.task.id, 'blocker')),
           then: onSelected((v) => open(v.task.id, 'then')),
@@ -229,32 +237,34 @@ const Workspace = () => {
   }
 
   return (
-    <div className={`shell${menuOpen ? ' menu-open' : ''}`}>
-      <Sidebar route={route} model={model} onNavigate={() => setMenuOpen(false)} onLogout={session.signOut} onShowHelp={() => setHelpOpen(true)} />
-      {menuOpen && <div className="scrim" onClick={() => setMenuOpen(false)} />}
-      <main className="main">
-        <div className="main-inner">
-          <button type="button" className="icon-button menu-toggle" aria-label="Open menu" onClick={() => setMenuOpen(true)} style={{ marginBottom: 8 }}>
-            <Menu size={18} />
-          </button>
-          {route.kind === 'history' ? (
-            <HistoryView model={model} />
-          ) : (
-            <TaskPage
-              route={route}
-              model={model}
-              expanded={expanded}
-              selectedId={selectedId}
-              onOpen={(id) => (expanded?.id === id ? setExpanded(null) : open(id))}
-              onReschedule={(id) => open(id, 'when')}
-              onClose={() => setExpanded(null)}
-              onOpenTask={openTask}
-            />
-          )}
-        </div>
-      </main>
-      {helpOpen && <ShortcutHelp onClose={() => setHelpOpen(false)} />}
-    </div>
+    <ListDragging model={model}>
+      <div className={`shell${menuOpen ? ' menu-open' : ''}`}>
+        <Sidebar route={route} model={model} onNavigate={() => setMenuOpen(false)} onLogout={session.signOut} onShowHelp={() => setHelpOpen(true)} />
+        {menuOpen && <div className="scrim" onClick={() => setMenuOpen(false)} />}
+        <main className="main">
+          <div className="main-inner">
+            <button type="button" className="icon-button menu-toggle" aria-label="Open menu" onClick={() => setMenuOpen(true)} style={{ marginBottom: 8 }}>
+              <Menu size={18} />
+            </button>
+            {route.kind === 'history' ? (
+              <HistoryView model={model} />
+            ) : (
+              <TaskPage
+                route={route}
+                model={model}
+                expanded={expanded}
+                selectedId={selectedId}
+                onOpen={(id) => (expanded?.id === id ? setExpanded(null) : open(id))}
+                onReschedule={(id) => open(id, 'when')}
+                onClose={() => setExpanded(null)}
+                onOpenTask={openTask}
+              />
+            )}
+          </div>
+        </main>
+        {helpOpen && <ShortcutHelp onClose={() => setHelpOpen(false)} />}
+      </div>
+    </ListDragging>
   );
 };
 

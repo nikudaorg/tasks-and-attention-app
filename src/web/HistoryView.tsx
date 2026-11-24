@@ -4,7 +4,7 @@ import { Fragment, useState } from 'react';
 import type { Change, EntityDiff, List, Task } from '../domain/index.ts';
 import { useActions } from './actions.tsx';
 import { trpc } from './client.ts';
-import { dateTime, dayHeading, timeOfDay } from './format.ts';
+import { dateTime, dayHeading, shortDate, timeOfDay } from './format.ts';
 import { formatSlot } from './when.ts';
 import type { Model } from './model.ts';
 
@@ -27,6 +27,10 @@ const stateText = (task: Task): string => {
       return 'Open';
     case 'done':
       return 'Done';
+    case 'archived':
+      return 'Archived';
+    case 'maybe':
+      return task.state.remindAt === null ? 'Maybe' : `Maybe (reminder ${shortDate(task.state.remindAt)})`;
     case 'waiting':
       return `Waiting for ${task.state.waitingFor} (review every ${task.state.reviewEveryDays}d)`;
   }

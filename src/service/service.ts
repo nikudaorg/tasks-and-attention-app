@@ -24,6 +24,7 @@ import type {
   CreateTaskInput,
   changePageInput,
   restoreInput,
+  SetMaybeInput,
   SetWaitingInput,
   updateListInput,
   UpdateTaskInput,
@@ -69,6 +70,18 @@ const checkBlockers = (draft: Draft, taskId: TaskId, blockedBy: readonly TaskId[
   return { kind: 'valid', blockedBy: unique } as const;
 };
 
+/** What an update did, for the history. Single-field edits get their own wording. */
+const describeUpdate = (draft: Draft, input: UpdateTaskInput, next: Task): string => {
+  const only = (field: keyof UpdateTaskInput) => Object.keys(input).every((key) => key === 'id' || key === field);
+  const title = quote(next.title);
+  if (only('schedule')) return next.schedule === null ? `Unscheduled ${title}` : `Scheduled ${title}`;
+  if (only('listId')) {
+    const list = next.listId === null ? undefined : draft.lists.get(next.listId);
+    return list === undefined ? `Took ${title} out of its list` : `Moved ${title} to list ${quote(list.name)}`;
+  }
+  return `Edited ${title}`;
+};
+
 export const createService = (store: Store, clock: () => Date) => {
   const now = (): Timestamp => toTimestamp(clock());
   const inDays = (days: number): Timestamp => toTimestamp(new Date(clock().getTime() + days * DAY_MS));
@@ -100,7 +113,12 @@ export const createService = (store: Store, clock: () => Date) => {
       id,
       title: input.title,
       notes: input.notes ?? '',
-      state: input.waiting === undefined ? { kind: 'open' } : waitingState(input.waiting.waitingFor, input.waiting.reviewEveryDays),
+      state:
+        input.waiting !== undefined
+          ? waitingState(input.waiting.waitingFor, input.waiting.reviewEveryDays)
+          : input.maybe !== undefined
+            ? { kind: 'maybe', remindAt: input.maybe.remindAt }
+            : { kind: 'open' },
       listId: input.listId ?? null,
       blockedBy: blockers.blockedBy,
       focused: input.focused ?? false,
@@ -190,7 +208,12 @@ export const createService = (store: Store, clock: () => Date) => {
         }
         const blockers = input.blockedBy === undefined ? null : checkBlockers(draft, task.id, input.blockedBy);
         if (blockers !== null && blockers.kind === 'abort') return blockers;
+        // Starring or scheduling an undecided task is deciding to do it.
+        const decided =
+          (task.state.kind === 'maybe' || task.state.kind === 'archived') &&
+          (input.focused === true || (input.schedule !== undefined && input.schedule !== null));
         const next = put(draft, task, {
+          ...(decided ? { state: { kind: 'open' } } : {}),
           ...(input.title === undefined ? {} : { title: input.title }),
           ...(input.notes === undefined ? {} : { notes: input.notes }),
           ...(input.listId === undefined ? {} : { listId: input.listId }),
@@ -198,13 +221,7 @@ export const createService = (store: Store, clock: () => Date) => {
           ...(input.schedule === undefined ? {} : { schedule: input.schedule }),
           ...(blockers === null ? {} : { blockedBy: blockers.blockedBy }),
         });
-        const onlySchedule = Object.keys(input).every((key) => key === 'id' || key === 'schedule');
-        const summary = !onlySchedule
-          ? `Edited ${quote(next.title)}`
-          : next.schedule === null
-            ? `Unscheduled ${quote(next.title)}`
-            : `Scheduled ${quote(next.title)}`;
-        return commit(summary, next);
+        return commit(describeUpdate(draft, input, next), next);
       }),
 
     completeTask: (source: ChangeSource, id: TaskId) =>
@@ -216,7 +233,37 @@ export const createService = (store: Store, clock: () => Date) => {
     reopenTask: (source: ChangeSource, id: TaskId) =>
       editTask(source, id, (draft, task) => {
         if (task.state.kind === 'open') return commit('', task);
-        return commit(`Reopened ${quote(task.title)}`, put(draft, task, { state: { kind: 'open' } }));
+        const summary =
+          task.state.kind === 'maybe'
+            ? `Decided to do ${quote(task.title)}`
+            : task.state.kind === 'archived'
+              ? `Took ${quote(task.title)} out of the archive`
+              : `Reopened ${quote(task.title)}`;
+        return commit(summary, put(draft, task, { state: { kind: 'open' } }));
+      }),
+
+    /** Puts a task in Maybe, or changes its reminder. Maybe tasks have no star and no time slot. */
+    setMaybe: (source: ChangeSource, input: SetMaybeInput) =>
+      editTask(source, input.id, (draft, task) => {
+        if (task.state.kind === 'maybe' && task.state.remindAt === input.remindAt) return commit('', task);
+        const status = deriveStatus(task, draft.tasks, now());
+        const summary =
+          status.kind !== 'maybe'
+            ? `Moved ${quote(task.title)} to Maybe`
+            : status.reminderDue
+              ? `Put ${quote(task.title)} back in Maybe`
+              : `Changed the reminder for ${quote(task.title)}`;
+        return commit(summary, put(draft, task, { state: { kind: 'maybe', remindAt: input.remindAt }, focused: false, schedule: null }));
+      }),
+
+    /** Gives a task up for good. It stays in the Archive, and stops blocking other tasks. */
+    archiveTask: (source: ChangeSource, id: TaskId) =>
+      editTask(source, id, (draft, task) => {
+        if (task.state.kind === 'archived') return commit('', task);
+        return commit(
+          `Archived ${quote(task.title)}`,
+          put(draft, task, { state: { kind: 'archived', archivedAt: now() }, focused: false, schedule: null }),
+        );
       }),
 
     /** Marks a task as waiting on something, or edits what it waits on. The review clock restarts. */

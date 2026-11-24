@@ -1,8 +1,8 @@
 import { Plus } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { TaskId } from '../domain/index.ts';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { isSettled, type TaskId } from '../domain/index.ts';
 import type { TaskView } from '../service/index.ts';
-import type { Model } from './model.ts';
+import { groupByList, type Model } from './model.ts';
 
 /** A search-as-you-type popover for choosing an unfinished task. */
 export const TaskPicker = ({
@@ -29,10 +29,12 @@ export const TaskPicker = ({
 
   const options = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return model.views
-      .filter((v: TaskView) => v.status.kind !== 'done' && !exclude.has(v.task.id))
+    const matching = model.views
+      .filter((v: TaskView) => !isSettled(v.status.kind) && !exclude.has(v.task.id))
       .filter((v) => q === '' || v.task.title.toLowerCase().includes(q))
       .slice(0, 30);
+    const { loose, groups } = groupByList(matching, model);
+    return [...loose, ...groups.flatMap((g) => g.tasks)];
   }, [model, exclude, query]);
 
   useEffect(() => {
@@ -84,20 +86,24 @@ export const TaskPicker = ({
           ) : (
             options.map((v, i) => {
               const list = v.task.listId === null ? undefined : model.listsById.get(v.task.listId);
+              const startsList = list !== undefined && options[i - 1]?.task.listId !== list.id;
               return (
-                <button
-                  key={v.task.id}
-                  type="button"
-                  className="picker-option"
-                  data-active={i === active}
-                  onMouseEnter={() => setActive(i)}
-                  onClick={() => pick(v.task.id)}
-                >
-                  <span className="label">{v.task.title}</span>
-                  {list !== undefined && (
-                    <span className={`pill tinted c-${list.color}`}>{list.name}</span>
+                <Fragment key={v.task.id}>
+                  {startsList && (
+                    <div className={`picker-list c-${list.color}`}>
+                      <span className="list-dot" /> {list.name}
+                    </div>
                   )}
-                </button>
+                  <button
+                    type="button"
+                    className={`picker-option${list === undefined ? '' : ' in-list'}`}
+                    data-active={i === active}
+                    onMouseEnter={() => setActive(i)}
+                    onClick={() => pick(v.task.id)}
+                  >
+                    <span className="label">{v.task.title}</span>
+                  </button>
+                </Fragment>
               );
             })
           )}

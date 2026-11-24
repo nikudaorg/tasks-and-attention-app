@@ -86,3 +86,30 @@ export const byCompletedDesc = (a: TaskView, b: TaskView): number => {
   const at = (v: TaskView) => (v.task.state.kind === 'done' ? v.task.state.completedAt : '');
   return at(b).localeCompare(at(a));
 };
+
+/** A maybe task whose reminder has come: Next offers it. */
+export const reminderDue = (v: TaskView): boolean => v.status.kind === 'maybe' && v.status.reminderDue;
+
+/** Soonest reminder first, then tasks without one. */
+export const byReminder = (a: TaskView, b: TaskView): number => {
+  const at = (v: TaskView) => (v.task.state.kind === 'maybe' ? (v.task.state.remindAt ?? '9999') : '9999');
+  return at(a).localeCompare(at(b)) || a.task.createdAt.localeCompare(b.task.createdAt);
+};
+
+export const byArchivedDesc = (a: TaskView, b: TaskView): number => {
+  const at = (v: TaskView) => (v.task.state.kind === 'archived' ? v.task.state.archivedAt : '');
+  return at(b).localeCompare(at(a));
+};
+
+export type Grouped = {
+  readonly loose: readonly TaskView[];
+  readonly groups: readonly { readonly list: List; readonly tasks: readonly TaskView[] }[];
+};
+
+/** Splits tasks into those in no list and one group per list, lists in sidebar order. Keeps the order within each. */
+export const groupByList = (tasks: readonly TaskView[], model: Model): Grouped => ({
+  loose: tasks.filter((v) => v.task.listId === null || !model.listsById.has(v.task.listId)),
+  groups: model.lists
+    .map((list) => ({ list, tasks: tasks.filter((v) => v.task.listId === list.id) }))
+    .filter((g) => g.tasks.length > 0),
+});

@@ -1,11 +1,14 @@
-import { CalendarClock, Check, CircleQuestionMark, Hourglass, Link2, StickyNote, Star } from 'lucide-react';
-import { scheduleEnd, scheduleState, type TaskId } from '../domain/index.ts';
+import { Bell, CalendarClock, Check, CircleQuestionMark, Hourglass, Link2, StickyNote, Star } from 'lucide-react';
+import { useState } from 'react';
+import { isActive, scheduleEnd, scheduleState, type TaskId } from '../domain/index.ts';
 import { useClock } from './clock.tsx';
 import { dayLabel, formatSlot, humanMinutes, minutesBetween } from './when.ts';
 import type { TaskView } from '../service/index.ts';
 import { useActions } from './actions.tsx';
 import { relativeDay, shortDate } from './format.ts';
 import type { Model } from './model.ts';
+import { useTaskDrag } from './dragging.tsx';
+import { RemindForm } from './RemindField.tsx';
 import { hint } from './shortcuts.ts';
 
 export const CheckButton = ({ view }: { view: TaskView }) => {
@@ -41,17 +44,6 @@ export const StarButton = ({ view }: { view: TaskView }) => {
   );
 };
 
-export const ListPill = ({ listId, model }: { listId: TaskView['task']['listId']; model: Model }) => {
-  const list = listId === null ? undefined : model.listsById.get(listId);
-  if (list === undefined) return null;
-  return (
-    <a className={`pill list-pill c-${list.color}`} href={`#/list/${list.id}`} title={`Open list ${list.name}`}>
-      <span className="list-dot" />
-      {list.name}
-    </a>
-  );
-};
-
 export const StatusPill = ({ view, model }: { view: TaskView; model: Model }) => {
   const { status, task } = view;
   switch (status.kind) {
@@ -78,6 +70,20 @@ export const StatusPill = ({ view, model }: { view: TaskView; model: Model }) =>
         </span>
       );
     }
+    case 'maybe': {
+      if (task.state.kind !== 'maybe' || task.state.remindAt === null) return null;
+      return status.reminderDue ? (
+        <span className="pill remind-ask" title={`You asked to be reminded on ${shortDate(task.state.remindAt)}`}>
+          <Bell size={12} /> Want to do this now?
+        </span>
+      ) : (
+        <span className="pill maybe" title={`Reminder on ${shortDate(task.state.remindAt)}`}>
+          <Bell size={12} /> {relativeDay(task.state.remindAt)}
+        </span>
+      );
+    }
+    case 'archived':
+      return task.state.kind === 'archived' ? <span className="pill done-at num">Archived {shortDate(task.state.archivedAt)}</span> : null;
     case 'done':
       return task.state.kind === 'done' ? <span className="pill done-at num">Done {shortDate(task.state.completedAt)}</span> : null;
   }
@@ -87,7 +93,7 @@ export const StatusPill = ({ view, model }: { view: TaskView; model: Model }) =>
 export const SchedulePill = ({ view }: { view: TaskView }) => {
   const { now, view: clock } = useClock();
   const schedule = view.task.schedule;
-  if (schedule === null || view.status.kind === 'done') return null;
+  if (schedule === null || !isActive(view.status)) return null;
   const start = new Date(schedule.start);
   const label = formatSlot(start, schedule.minutes, now).replace(/^Today /, '');
   switch (scheduleState(schedule, clock.now)) {
@@ -117,18 +123,38 @@ export const SchedulePill = ({ view }: { view: TaskView }) => {
   }
 };
 
+/** Answers to a reminder: make it a plan, put it back (with or without a new reminder), or give it up. */
+const ReminderActions = ({ id }: { id: TaskId }) => {
+  const actions = useActions();
+  const [postponing, setPostponing] = useState(false);
+  if (postponing) {
+    return <RemindForm taskId={id} submitLabel="Back to Maybe" focusNonce={1} onSubmitted={() => setPostponing(false)} onCancel={() => setPostponing(false)} />;
+  }
+  return (
+    <span className="row-actions">
+      <button type="button" className="mini-button teal" title={`Put it in Next (${hint('putInNext')})`} onClick={() => actions.reopenTask.mutate({ id })}>
+        Do it
+      </button>
+      <button type="button" className="mini-button" title={`Back to Maybe (${hint('maybe')})`} onClick={() => setPostponing(true)}>
+        Back to Maybe
+      </button>
+      <button type="button" className="mini-button" title={`Decide against it (${hint('archive')})`} onClick={() => actions.archiveTask.mutate({ id })}>
+        Archive
+      </button>
+    </span>
+  );
+};
+
 export const TaskRow = ({
   view,
   model,
   selected,
-  showList,
   onOpen,
   onReschedule,
 }: {
   view: TaskView;
   model: Model;
   selected: boolean;
-  showList: boolean;
   onOpen: () => void;
   onReschedule: (id: TaskId) => void;
 }) => {
@@ -136,10 +162,14 @@ export const TaskRow = ({
   const { view: clock } = useClock();
   const { task, status } = view;
   const due = status.kind === 'waiting' && status.reviewDue;
-  const slot = task.schedule === null || status.kind === 'done' ? null : scheduleState(task.schedule, clock.now);
+  const offered = status.kind === 'maybe' && status.reminderDue;
+  const drag = useTaskDrag(view);
+  const slot = task.schedule === null || !isActive(status) ? null : scheduleState(task.schedule, clock.now);
   return (
     <li
-      className={`row is-${status.kind}${selected ? ' is-selected' : ''}${
+      ref={drag.ref}
+      {...drag.listeners}
+      className={`row${drag.isDragging ? ' is-dragging' : ''} is-${status.kind}${selected ? ' is-selected' : ''}${
         slot === 'now' ? ' is-now' : ''
       }`} data-task-id={task.id} aria-current={selected ? 'true' : undefined}>
       <CheckButton view={view} />
@@ -166,7 +196,7 @@ export const TaskRow = ({
             </span>
           )}
           <StatusPill view={view} model={model} />
-          {showList && <ListPill listId={task.listId} model={model} />}
+          {offered && <ReminderActions id={task.id} />}
           {due && (
             <span className="row-actions">
               <button type="button" className="mini-button amber" title={`Review again later (${hint('reviewed')})`} onClick={() => actions.markReviewed.mutate({ id: task.id })}>

@@ -13,17 +13,32 @@ export type TaskStatus =
   | { readonly kind: 'next' }
   | { readonly kind: 'blocked'; readonly by: readonly TaskId[] }
   | { readonly kind: 'waiting'; readonly reviewDue: boolean }
-  | { readonly kind: 'done' };
+  | { readonly kind: 'maybe'; readonly reminderDue: boolean }
+  | { readonly kind: 'done' }
+  | { readonly kind: 'archived' };
 
-/** Where a task stands right now. Blocked is derived from unfinished blockers, never stored. */
+/** Whether the task is something to get done: not finished, not undecided, not given up. */
+export const isActive = (status: TaskStatus): boolean =>
+  status.kind === 'next' || status.kind === 'blocked' || status.kind === 'waiting';
+
+/** Whether nothing more will happen to the task. Settled tasks do not block others. */
+export const isSettled = (kind: TaskStatus['kind'] | Task['state']['kind']): boolean => kind === 'done' || kind === 'archived';
+
+/** Where a task stands right now. Blocked is derived from unsettled blockers, never stored. */
 export const deriveStatus = (task: Task, tasks: Snapshot['tasks'], now: Timestamp): TaskStatus => {
   switch (task.state.kind) {
     case 'done':
-      return { kind: 'done' };
+    case 'archived':
+      return { kind: task.state.kind };
+    case 'maybe':
+      return { kind: 'maybe', reminderDue: task.state.remindAt !== null && task.state.remindAt <= now };
     case 'waiting':
       return { kind: 'waiting', reviewDue: task.state.nextReviewAt <= now };
     case 'open': {
-      const by = task.blockedBy.filter((id) => tasks.get(id)?.state.kind !== 'done');
+      const by = task.blockedBy.filter((id) => {
+        const blocker = tasks.get(id);
+        return blocker === undefined || !isSettled(blocker.state.kind);
+      });
       return by.length > 0 ? { kind: 'blocked', by } : { kind: 'next' };
     }
   }

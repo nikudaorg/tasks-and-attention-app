@@ -1,8 +1,9 @@
 import { Check, History, Keyboard, LogOut, Plus } from 'lucide-react';
 import { useState } from 'react';
-import { listColors, taskViewNames, type TaskViewName } from '../domain/index.ts';
+import { isActive, listColors, taskViewNames, type List, type TaskViewName } from '../domain/index.ts';
 import { useActions } from './actions.tsx';
-import { inViewOf, reviewDue, routeHref, slotState, type Model, type Route } from './model.ts';
+import { useListDrop } from './dragging.tsx';
+import { inViewOf, reminderDue, reviewDue, routeHref, slotState, type Model, type Route } from './model.ts';
 import { useClock } from './clock.tsx';
 import { viewMeta } from './TaskPage.tsx';
 
@@ -14,9 +15,9 @@ const isCurrent = (route: Route, target: Route): boolean =>
 /** Counts follow Nirvana: only lists that need attention shout; the rest stay quiet. */
 const ViewCount = ({ view, model }: { view: TaskViewName; model: Model }) => {
   const { view: clock } = useClock();
-  if (view === 'done') return null;
+  if (view === 'done' || view === 'archive') return null;
   const count = model.views.filter(inViewOf(view, clock)).length;
-  if (view === 'focus' && model.views.some((v) => v.status.kind !== 'done' && slotState(v, clock.now) === 'now')) {
+  if (view === 'focus' && model.views.some((v) => isActive(v.status) && slotState(v, clock.now) === 'now')) {
     return (
       <span className="badge now num" title="Something is scheduled right now">
         <span className="live-dot small" aria-hidden="true" /> {count}
@@ -27,8 +28,37 @@ const ViewCount = ({ view, model }: { view: TaskViewName; model: Model }) => {
     const due = model.views.filter(reviewDue).length;
     if (due > 0) return <span className="badge attention num" title={`${due} due for review`}>{due}</span>;
   }
+  if (view === 'next') {
+    const offered = model.views.filter(reminderDue).length;
+    if (offered > 0) {
+      return (
+        <>
+          <span className="badge maybe num" title={`${offered} from Maybe to decide on`}>{offered}</span>
+          <span className="count num">{count}</span>
+        </>
+      );
+    }
+  }
   if (view === 'focus' && count > 0) return <span className="badge focus num">{count}</span>;
   return count > 0 ? <span className="count num">{count}</span> : null;
+};
+
+const ListItem = ({ list, route, model }: { list: List; route: Route; model: Model }) => {
+  const drop = useListDrop('sidebar', list.id);
+  const target: Route = { kind: 'list', id: list.id };
+  const open = model.views.filter((v) => v.task.listId === list.id && isActive(v.status)).length;
+  return (
+    <a
+      ref={drop.ref}
+      className={`nav-item${drop.isTarget ? ' is-target' : ''}`}
+      href={routeHref(target)}
+      aria-current={isCurrent(route, target) ? 'page' : undefined}
+    >
+      <span className={`list-dot c-${list.color}`} style={{ margin: '0 3px' }} />
+      <span className="label">{list.name}</span>
+      {open > 0 && <span className="count num">{open}</span>}
+    </a>
+  );
 };
 
 const NewList = ({ colorIndex, onDone }: { colorIndex: number; onDone: () => void }) => {
@@ -104,17 +134,9 @@ export const Sidebar = ({
         </button>
       </div>
       <div className="nav-group">
-        {model.lists.map((list) => {
-          const target: Route = { kind: 'list', id: list.id };
-          const open = model.views.filter((v) => v.task.listId === list.id && v.status.kind !== 'done').length;
-          return (
-            <a key={list.id} className="nav-item" href={routeHref(target)} aria-current={isCurrent(route, target) ? 'page' : undefined}>
-              <span className={`list-dot c-${list.color}`} style={{ margin: '0 3px' }} />
-              <span className="label">{list.name}</span>
-              {open > 0 && <span className="count num">{open}</span>}
-            </a>
-          );
-        })}
+        {model.lists.map((list) => (
+          <ListItem key={list.id} list={list} route={route} model={model} />
+        ))}
         {adding && <NewList colorIndex={model.lists.length} onDone={() => setAdding(false)} />}
         {model.lists.length === 0 && !adding && (
           <button type="button" className="nav-item" style={{ border: 0, background: 'transparent', color: 'var(--ink-3)' }} onClick={() => setAdding(true)}>

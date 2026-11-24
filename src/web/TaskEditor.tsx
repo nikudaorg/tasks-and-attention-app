@@ -1,19 +1,21 @@
-import { Circle, CircleCheck, Hourglass, Trash2, X } from 'lucide-react';
+import { Archive, Circle, CircleCheck, Hourglass, Lightbulb, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ListId, TaskId } from '../domain/index.ts';
+import { isSettled, type ListId, type TaskId } from '../domain/index.ts';
 import type { TaskView } from '../service/index.ts';
 import { useActions } from './actions.tsx';
 import { dateTime, plural, relativeDay, shortDate } from './format.ts';
 import type { Model } from './model.ts';
 import { CheckButton, StarButton } from './TaskRow.tsx';
-import { intervalLength, ReviewEvery } from './ReviewEvery.tsx';
+import { intervalLength } from './interval.ts';
+import { ReviewEvery } from './ReviewEvery.tsx';
+import { ReminderField, RemindForm } from './RemindField.tsx';
 import { WhenField } from './WhenField.tsx';
 import { TaskPicker } from './TaskPicker.tsx';
 
 export const DEFAULT_REVIEW_DAYS = 7;
 
 /** What the editor should put the cursor on when it opens, e.g. after a keyboard shortcut. */
-export type EditorIntent = 'none' | 'title' | 'when' | 'waiting' | 'blocker' | 'then' | 'list' | 'delete';
+export type EditorIntent = 'none' | 'title' | 'when' | 'waiting' | 'maybe' | 'blocker' | 'then' | 'list' | 'delete';
 
 /** An intent plus a counter, so pressing the same shortcut twice still re-focuses. */
 export type EditorFocus = { readonly intent: EditorIntent; readonly nonce: number };
@@ -120,7 +122,7 @@ const TaskChip = ({
   onOpen: (id: TaskId) => void;
   onRemove?: () => void;
 }) => (
-  <span className={`chip${tone === 'blocking' ? ' blocking' : ''}${view?.status.kind === 'done' ? ' is-done' : ''}`}>
+  <span className={`chip${tone === 'blocking' ? ' blocking' : ''}${view !== undefined && isSettled(view.status.kind) ? ' is-done' : ''}`}>
     {view === undefined ? (
       <span className="chip-text">Deleted task</span>
     ) : (
@@ -157,13 +159,14 @@ export const TaskEditor = ({
     else actions.updateTask.mutate({ id: task.id, title: t });
   });
   const notes = useDraft(task.notes, (n) => actions.updateTask.mutate({ id: task.id, notes: n }));
-  const [startWaiting, setStartWaiting] = useState(false);
+  /** A state being entered that needs an answer first: who it waits for, or when to be reminded. */
+  const [entering, setEntering] = useState<'none' | 'waiting' | 'maybe'>('none');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [nextStep, setNextStep] = useState('');
 
   useEffect(() => {
-    setStartWaiting(false);
-  }, [task.state.kind]);
+    setEntering('none');
+  }, [task.state]);
   useEffect(() => {
     card.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, []);
@@ -174,6 +177,7 @@ export const TaskEditor = ({
   const deleteButton = useRef<HTMLButtonElement>(null);
   const [pickerNonce, setPickerNonce] = useState(0);
   const [waitingNonce, setWaitingNonce] = useState(0);
+  const [maybeNonce, setMaybeNonce] = useState(0);
   const [whenNonce, setWhenNonce] = useState(0);
   useEffect(() => {
     switch (focus.intent) {
@@ -186,8 +190,12 @@ export const TaskEditor = ({
         setWhenNonce(focus.nonce);
         return;
       case 'waiting':
-        setStartWaiting(true);
+        setEntering('waiting');
         setWaitingNonce(focus.nonce);
+        return;
+      case 'maybe':
+        setEntering('maybe');
+        setMaybeNonce(focus.nonce);
         return;
       case 'blocker':
         setPickerNonce(focus.nonce);
@@ -208,8 +216,8 @@ export const TaskEditor = ({
   }, [confirmDelete]);
 
   const excluded = useMemo(() => new Set<TaskId>([task.id, ...task.blockedBy]), [task.id, task.blockedBy]);
-  const showWaiting = task.state.kind === 'waiting' || startWaiting;
-  const stateChoice = showWaiting ? 'waiting' : task.state.kind;
+  const offered = status.kind === 'maybe' && status.reminderDue;
+  const stateChoice = entering === 'none' ? task.state.kind : entering;
 
   const setBlockers = (blockedBy: readonly TaskId[]) => actions.updateTask.mutate({ id: task.id, blockedBy: [...blockedBy] });
 
@@ -269,24 +277,44 @@ export const TaskEditor = ({
                 type="button"
                 aria-pressed={stateChoice === 'open'}
                 onClick={() => {
-                  setStartWaiting(false);
+                  setEntering('none');
                   if (task.state.kind !== 'open') actions.reopenTask.mutate({ id: task.id });
                 }}
               >
                 <Circle size={13} className="icon-next" /> Open
               </button>
-              <button type="button" aria-pressed={stateChoice === 'waiting'} onClick={() => setStartWaiting(true)}>
+              <button type="button" aria-pressed={stateChoice === 'waiting'} onClick={() => setEntering('waiting')}>
                 <Hourglass size={13} className="icon-waiting" /> Waiting
+              </button>
+              <button
+                type="button"
+                aria-pressed={stateChoice === 'maybe'}
+                onClick={() => {
+                  setEntering('maybe');
+                  setMaybeNonce((n) => n + 1);
+                }}
+              >
+                <Lightbulb size={13} className="icon-maybe" /> Maybe
               </button>
               <button
                 type="button"
                 aria-pressed={stateChoice === 'done'}
                 onClick={() => {
-                  setStartWaiting(false);
+                  setEntering('none');
                   if (task.state.kind !== 'done') actions.completeTask.mutate({ id: task.id });
                 }}
               >
                 <CircleCheck size={13} className="icon-done" /> Done
+              </button>
+              <button
+                type="button"
+                aria-pressed={stateChoice === 'archived'}
+                onClick={() => {
+                  setEntering('none');
+                  if (task.state.kind !== 'archived') actions.archiveTask.mutate({ id: task.id });
+                }}
+              >
+                <Archive size={13} className="icon-archive" /> Archived
               </button>
             </div>
             {status.kind === 'blocked' && <span className="pill blocked">Blocked by {plural(status.by.length, 'unfinished task')}</span>}
@@ -297,8 +325,29 @@ export const TaskEditor = ({
             <WhenField id={`when-${task.id}`} view={view} focusNonce={whenNonce} />
           </div>
 
-          {showWaiting && (
-            <WaitingFields key={task.state.kind} view={view} focusNonce={waitingNonce} onCancel={() => setStartWaiting(false)} />
+          {stateChoice === 'waiting' && (
+            <WaitingFields key={task.state.kind} view={view} focusNonce={waitingNonce} onCancel={() => setEntering('none')} />
+          )}
+
+          {stateChoice === 'maybe' && (
+            <div className="maybe-box">
+              {task.state.kind === 'maybe' && !offered ? (
+                <>
+                  <label className="field-label" htmlFor={`remind-${task.id}`}>Remind me</label>
+                  <div className="field-value">
+                    <ReminderField taskId={task.id} remindAt={task.state.remindAt} focusNonce={maybeNonce} />
+                  </div>
+                </>
+              ) : (
+                <RemindForm
+                  taskId={task.id}
+                  submitLabel={offered ? 'Back to Maybe' : 'Move to Maybe'}
+                  focusNonce={maybeNonce}
+                  onSubmitted={() => {}}
+                  onCancel={() => setEntering('none')}
+                />
+              )}
+            </div>
           )}
 
           <label className="field-label" htmlFor={`list-${task.id}`}>List</label>

@@ -6,6 +6,7 @@ import {
   createTaskInput,
   listIdInput,
   restoreInput,
+  setMaybeInput,
   setWaitingInput,
   taskIdInput,
   updateListInput,
@@ -35,6 +36,8 @@ export const createAppRouter = (service: Service) =>
     completeTask: t.procedure.input(taskIdInput).mutation(({ input }) => unwrap(toOutcome(service.completeTask(ui, input.id)))),
     reopenTask: t.procedure.input(taskIdInput).mutation(({ input }) => unwrap(toOutcome(service.reopenTask(ui, input.id)))),
     setWaiting: t.procedure.input(setWaitingInput).mutation(({ input }) => unwrap(toOutcome(service.setWaiting(ui, input)))),
+    setMaybe: t.procedure.input(setMaybeInput).mutation(({ input }) => unwrap(toOutcome(service.setMaybe(ui, input)))),
+    archiveTask: t.procedure.input(taskIdInput).mutation(({ input }) => unwrap(toOutcome(service.archiveTask(ui, input.id)))),
     markReviewed: t.procedure.input(taskIdInput).mutation(({ input }) => unwrap(toOutcome(service.markReviewed(ui, input.id)))),
     deleteTask: t.procedure.input(taskIdInput).mutation(({ input }) => unwrap(toOutcome(service.deleteTask(ui, input.id)))),
 

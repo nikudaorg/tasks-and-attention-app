@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import type { TaskStatus } from './logic.ts';
+import { isActive, type TaskStatus } from './logic.ts';
 import type { Task, Timestamp } from './schema.ts';
 
-export const taskViewNames = ['focus', 'next', 'waiting', 'blocked', 'done'] as const;
+export const taskViewNames = ['focus', 'next', 'waiting', 'blocked', 'maybe', 'done', 'archive'] as const;
 export const taskViewNameSchema = z.enum(taskViewNames);
 export type TaskViewName = z.infer<typeof taskViewNameSchema>;
 
@@ -14,22 +14,31 @@ export type ViewClock = { readonly now: Timestamp; readonly horizon: Timestamp }
 
 /**
  * Which built-in view a task appears in. Focus holds what needs attention now:
- * unfinished tasks scheduled before the horizon (including ones whose time has passed), waiting
- * tasks due for review, and starred tasks.
+ * active tasks scheduled before the horizon (including ones whose time has passed), waiting
+ * tasks due for review, and starred tasks. A maybe task whose reminder is due moves from Maybe to Next.
  */
 export const inView = (view: TaskViewName, task: Task, status: TaskStatus, clock: ViewClock): boolean => {
   switch (view) {
     case 'focus':
-      if (status.kind === 'done') return false;
+      if (!isActive(status)) return false;
       return (
         task.focused ||
         (status.kind === 'waiting' && status.reviewDue) ||
         (task.schedule !== null && task.schedule.start < clock.horizon)
       );
-    case 'next':
-    case 'waiting':
-    case 'blocked':
-    case 'done':
-      return status.kind === view;
+    default:
+      return homeView(status) === view;
+  }
+};
+
+/** The one view, besides Focus, that a task belongs to. */
+export const homeView = (status: TaskStatus): Exclude<TaskViewName, 'focus'> => {
+  switch (status.kind) {
+    case 'maybe':
+      return status.reminderDue ? 'next' : 'maybe';
+    case 'archived':
+      return 'archive';
+    default:
+      return status.kind;
   }
 };

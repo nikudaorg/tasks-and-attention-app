@@ -28,7 +28,11 @@ export const taskStateSchema = z.discriminatedUnion('kind', [
     reviewEveryDays: reviewEveryDaysSchema,
     nextReviewAt: timestampSchema,
   }),
+  /** Not sure it will ever be done, but kept in sight. `remindAt: null`: no reminder. */
+  z.object({ kind: z.literal('maybe'), remindAt: timestampSchema.nullable() }),
   z.object({ kind: z.literal('done'), completedAt: timestampSchema }),
+  /** Decided against for good. */
+  z.object({ kind: z.literal('archived'), archivedAt: timestampSchema }),
 ]);
 export type TaskState = z.infer<typeof taskStateSchema>;
 

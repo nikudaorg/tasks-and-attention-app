@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { inView, scheduleState, taskSchema, type TaskId, type Timestamp } from '../domain/index.ts';
+import { inView, scheduleState, taskSchema, taskViewNames, type TaskId, type Timestamp } from '../domain/index.ts';
 import { createStore } from '../store/index.ts';
+import { createTaskInput } from './inputs.ts';
 import { createService } from './service.ts';
 
 const ui = { kind: 'ui' } as const;
@@ -149,4 +150,63 @@ test('tasks stored before scheduling existed read as unscheduled', () => {
   const legacy = { id: 'a', title: 'Old', notes: '', state: { kind: 'open' }, listId: null, blockedBy: [], focused: false,
     createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' };
   assert.equal(taskSchema.parse(legacy).schedule, null);
+});
+
+const viewsOf = (service: ReturnType<typeof setup>['service'], id: TaskId, now: string) => {
+  const found = service.task(id);
+  if (found.kind !== 'found') throw new Error('task not found');
+  const clock = { now: now as Timestamp, horizon: now as Timestamp };
+  return taskViewNames.filter((view) => inView(view, found.view.task, found.view.status, clock));
+};
+
+test('a maybe task moves to Next when its reminder is due, and can go back or become a plan', () => {
+  const { service, advanceDays } = setup();
+  const task = created(service.createTask(ui, { title: 'Learn the cello', focused: true }));
+  service.setMaybe(ui, { id: task.id, remindAt: '2026-01-03T00:00:00.000Z' as Timestamp });
+  assert.deepEqual(statusOf(service, task.id), { kind: 'maybe', reminderDue: false });
+  assert.deepEqual(viewsOf(service, task.id, '2026-01-01T09:00:00.000Z'), ['maybe']);
+
+  advanceDays(2);
+  assert.deepEqual(statusOf(service, task.id), { kind: 'maybe', reminderDue: true });
+  assert.deepEqual(viewsOf(service, task.id, '2026-01-03T09:00:00.000Z'), ['next']);
+
+  service.setMaybe(ui, { id: task.id, remindAt: null });
+  advanceDays(500);
+  assert.deepEqual(statusOf(service, task.id), { kind: 'maybe', reminderDue: false });
+
+  service.reopenTask(ui, task.id);
+  assert.deepEqual(statusOf(service, task.id), { kind: 'next' });
+});
+
+test('scheduling or starring a maybe task decides to do it', () => {
+  const { service } = setup();
+  const slot = { start: '2026-01-01T12:00:00.000Z' as Timestamp, minutes: 30 };
+  const a = created(service.createTask(ui, { title: 'A', maybe: { remindAt: null } }));
+  const b = created(service.createTask(ui, { title: 'B', maybe: { remindAt: null } }));
+  service.updateTask(ui, { id: a.id, schedule: slot });
+  service.updateTask(ui, { id: b.id, title: 'B2' });
+  assert.deepEqual(statusOf(service, a.id), { kind: 'next' });
+  assert.deepEqual(statusOf(service, b.id), { kind: 'maybe', reminderDue: false });
+  service.setMaybe(ui, { id: a.id, remindAt: null });
+  const back = service.task(a.id);
+  assert.equal(back.kind === 'found' && back.view.task.schedule, null);
+});
+
+test('an archived task stops blocking, and blocks again when brought back', () => {
+  const { service } = setup();
+  const first = created(service.createTask(ui, { title: 'First' }));
+  const second = created(service.addNextStep(ui, { afterId: first.id, title: 'Second' }));
+  service.archiveTask(ui, first.id);
+  assert.deepEqual(statusOf(service, first.id), { kind: 'archived' });
+  assert.deepEqual(viewsOf(service, first.id, '2026-01-01T09:00:00.000Z'), ['archive']);
+  assert.deepEqual(statusOf(service, second.id), { kind: 'next' });
+  service.reopenTask(ui, first.id);
+  assert.deepEqual(statusOf(service, second.id), { kind: 'blocked', by: [first.id] });
+});
+
+test('a task cannot be created in Maybe and planned at the same time', () => {
+  const maybe = { remindAt: null };
+  assert.equal(createTaskInput.safeParse({ title: 'A', maybe }).success, true);
+  assert.equal(createTaskInput.safeParse({ title: 'A', maybe, focused: true }).success, false);
+  assert.equal(createTaskInput.safeParse({ title: 'A', maybe, waiting: { waitingFor: 'B', reviewEveryDays: 1 } }).success, false);
 });

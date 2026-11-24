@@ -23,9 +23,11 @@ Blocking is a graph edge between tasks, not a project container. Functional list
 Self-hosted single-user Node server with SQLite, protected by one API token. The browser UI is used at a desk. Agents connect over MCP (streamable HTTP) or plain REST using the same token. History and restore are UI-only and not exposed to agents.
 
 ## Capabilities and Constraints
-- Task states: open, waiting (on a named thing, with a review interval in days), done.
-- Blocked is derived: an open task with any unfinished blocker. Cycles are rejected.
-- Functional lists: a task belongs to at most one list.
+- Task states: open, waiting (on a named thing, with a review interval in days), maybe (undecided, with an optional reminder day), done, archived (decided against).
+- A due reminder offers the maybe task in Next; the owner does it, puts it back, or archives it.
+- Tasks can be scheduled to a time slot; Focus leads with what is happening now.
+- Blocked is derived: an open task with any blocker that is neither done nor archived. Cycles are rejected.
+- Functional lists: a task belongs to at most one list, and is shown nested under it.
 - Focus: a star that pins a task to the Focus view, as in Nirvana.
 - History: every mutation is recorded with its source (ui, agent, restore). Restoring to a point appends a new change.
 - Undecided: due dates, recurring tasks, multiple users. Not in v1.

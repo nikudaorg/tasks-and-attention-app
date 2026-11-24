@@ -1,9 +1,10 @@
 import { CalendarClock } from 'lucide-react';
-import { scheduleEnd } from '../domain/index.ts';
+import { isActive, scheduleEnd } from '../domain/index.ts';
 import type { TaskView } from '../service/index.ts';
 import { useClock } from './clock.tsx';
 import { byScheduleStart, slotState, type Model } from './model.ts';
-import { CheckButton, ListPill, StatusPill } from './TaskRow.tsx';
+import { useTaskDrag } from './dragging.tsx';
+import { CheckButton, StatusPill } from './TaskRow.tsx';
 import { formatSlot, humanMinutes, minutesBetween, slotTimes } from './when.ts';
 
 /** A task whose time slot is running right now: the one thing the home page puts first. */
@@ -19,6 +20,7 @@ export const NowCard = ({
   onOpen: () => void;
 }) => {
   const { now } = useClock();
+  const drag = useTaskDrag(view);
   const schedule = view.task.schedule;
   if (schedule === null) return null;
   const start = new Date(schedule.start);
@@ -27,7 +29,12 @@ export const NowCard = ({
   const elapsed = Math.min(Math.max((now.getTime() - start.getTime()) / (end.getTime() - start.getTime()), 0), 1);
 
   return (
-    <li className={`now-card${selected ? ' is-selected' : ''}`} data-task-id={view.task.id}>
+    <li
+      ref={drag.ref}
+      {...drag.listeners}
+      className={`now-card${selected ? ' is-selected' : ''}${drag.isDragging ? ' is-dragging' : ''}`}
+      data-task-id={view.task.id}
+    >
       <div className="now-top">
         <span className="live-dot" aria-hidden="true" />
         <span className="now-label">Now</span>
@@ -36,7 +43,6 @@ export const NowCard = ({
         </span>
         <span className="now-meta">
           <StatusPill view={view} model={model} />
-          <ListPill listId={view.task.listId} model={model} />
         </span>
       </div>
       <div className="now-main">
@@ -64,7 +70,7 @@ export const NowCard = ({
 export const NothingNow = ({ model }: { model: Model }) => {
   const { now, view: clock } = useClock();
   const upcoming = model.views
-    .filter((v) => v.status.kind !== 'done' && slotState(v, clock.now) === 'upcoming')
+    .filter((v) => isActive(v.status) && slotState(v, clock.now) === 'upcoming')
     .sort(byScheduleStart)[0];
   const schedule = upcoming?.task.schedule ?? null;
   return (

@@ -81,8 +81,56 @@ type DayChoice =
   | { readonly kind: 'fixed'; readonly day: Date }
   | { readonly kind: 'weekday'; readonly index: number };
 
+const tokenize = (text: string): string[] =>
+  text.toLowerCase().replace(/,/g, ' ').replace(/\s*[–—-]\s*/g, '-').split(/\s+/).filter((t) => t !== '');
+
+/** Reads a day starting at `tokens[i]`: "today", "fri", "nov 28", "28 nov", "28.11", "2026-11-28". */
+const readDay = (
+  tokens: readonly string[],
+  i: number,
+  now: Date,
+  mayStartWithNumber: boolean,
+): { readonly day: Exclude<DayChoice, { kind: 'implicit' }>; readonly used: number } | null => {
+  const token = tokens[i] as string;
+  const next = tokens[i + 1];
+  const fixed = (day: Date, used: number) => ({ day: { kind: 'fixed', day }, used }) as const;
+  if (token === 'today' || token === 'tod') return fixed(startOfDay(now), 1);
+  if (['tomorrow', 'tmr', 'tmrw', 'tom'].includes(token)) return fixed(addDays(startOfDay(now), 1), 1);
+  const weekday = weekdayIndex(token);
+  if (weekday !== null) return { day: { kind: 'weekday', index: weekday }, used: 1 };
+  const month = monthIndex(token);
+  if (month !== null && next !== undefined && /^\d{1,2}$/.test(next)) {
+    return fixed(new Date(now.getFullYear(), month, Number(next)), 2);
+  }
+  if (/^\d{1,2}$/.test(token) && next !== undefined && monthIndex(next) !== null && mayStartWithNumber) {
+    const nextAfter = tokens[i + 2];
+    // "28 nov" is a date; "9 nov" could also be a time followed by a month, but dates read first.
+    if (nextAfter === undefined || parseClock(nextAfter) !== null || parseDuration(nextAfter) !== null || nextAfter === 'at') {
+      return fixed(new Date(now.getFullYear(), monthIndex(next) as number, Number(token)), 2);
+    }
+  }
+  const numericDate = parseNumericDate(token, now);
+  return numericDate === null ? null : fixed(numericDate, 1);
+};
+
+/** The whole text as one day after today. A date without a year, or a weekday, means the next one. */
+export const parseFutureDay = (text: string, now: Date): Date | null => {
+  const tokens = tokenize(text);
+  if (tokens.length === 0) return null;
+  const read = readDay(tokens, 0, now, true);
+  if (read === null || read.used !== tokens.length) return null;
+  const today = startOfDay(now);
+  if (read.day.kind === 'weekday') return addDays(today, ((read.day.index - now.getDay() + 6) % 7) + 1);
+  const { day } = read.day;
+  if (day > today) return day;
+  const isDateWithoutYear = /^\d{1,2}\.\d{1,2}$/.test(tokens[0] as string) || read.used === 2;
+  return isDateWithoutYear ? new Date(day.getFullYear() + 1, day.getMonth(), day.getDate()) : null;
+};
+
+export const addLocalDays = (now: Date, days: number): Date => addDays(startOfDay(now), days);
+
 export const parseWhen = (text: string, now: Date): ParsedWhen => {
-  const tokens = text.toLowerCase().replace(/,/g, ' ').replace(/\s*[–—-]\s*/g, '-').split(/\s+/).filter((t) => t !== '');
+  const tokens = tokenize(text);
   if (tokens.length === 0) return { kind: 'empty' };
 
   let day: DayChoice = { kind: 'implicit' };
@@ -100,14 +148,6 @@ export const parseWhen = (text: string, now: Date): ParsedWhen => {
       startNow = true;
       continue;
     }
-    if (token === 'today' || token === 'tod') {
-      day = { kind: 'fixed', day: startOfDay(now) };
-      continue;
-    }
-    if (['tomorrow', 'tmr', 'tmrw', 'tom'].includes(token)) {
-      day = { kind: 'fixed', day: addDays(startOfDay(now), 1) };
-      continue;
-    }
     if ((token === 'in' || token === '+') && next !== undefined) {
       const d = parseDuration(next) ?? (tokens[i + 2] !== undefined ? parseDuration(`${next}${tokens[i + 2]}`) : null);
       if (d === null) return { kind: 'invalid', reason: `Didn't understand “in ${next}”. Try “in 2h”.` };
@@ -121,29 +161,10 @@ export const parseWhen = (text: string, now: Date): ParsedWhen => {
       offset = d;
       continue;
     }
-    const weekday = weekdayIndex(token);
-    if (weekday !== null) {
-      day = { kind: 'weekday', index: weekday };
-      continue;
-    }
-    const month = monthIndex(token);
-    if (month !== null && next !== undefined && /^\d{1,2}$/.test(next)) {
-      day = { kind: 'fixed', day: new Date(now.getFullYear(), month, Number(next)) };
-      i += 1;
-      continue;
-    }
-    if (/^\d{1,2}$/.test(token) && next !== undefined && monthIndex(next) !== null && clock === null) {
-      const nextAfter = tokens[i + 2];
-      // "28 nov" is a date; "9 nov" could also be a time followed by a month, but dates read first.
-      if (nextAfter === undefined || parseClock(nextAfter) !== null || parseDuration(nextAfter) !== null || nextAfter === 'at') {
-        day = { kind: 'fixed', day: new Date(now.getFullYear(), monthIndex(next) as number, Number(token)) };
-        i += 1;
-        continue;
-      }
-    }
-    const numericDate = parseNumericDate(token, now);
-    if (numericDate !== null) {
-      day = { kind: 'fixed', day: numericDate };
+    const read = readDay(tokens, i, now, clock === null);
+    if (read !== null) {
+      day = read.day;
+      i += read.used - 1;
       continue;
     }
     if (token.includes('-')) {

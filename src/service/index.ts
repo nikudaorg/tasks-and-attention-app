@@ -5,6 +5,7 @@ export {
   updateTaskInput,
   taskIdInput,
   setWaitingInput,
+  setMaybeInput,
   addNextStepInput,
   createListInput,
   updateListInput,
