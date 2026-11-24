@@ -14,6 +14,7 @@ import { QUICK_ADD_ID, TaskPage, type Expanded } from './TaskPage.tsx';
 import type { EditorIntent } from './TaskEditor.tsx';
 import { ShortcutHelp } from './ShortcutHelp.tsx';
 import { useShortcuts } from './shortcuts.ts';
+import { UnblockedProvider, useUnblocked } from './unblocked.ts';
 import type { TaskView } from '../service/index.ts';
 
 type LoginProblem = 'wrongToken' | 'tokenRejected' | 'noAnswer';
@@ -113,6 +114,7 @@ const Workspace = () => {
   // Keep the selection on screen: when the selected task leaves the view (done, now waiting,
   // another page), select whatever now sits where it was.
   const routeKey = routeHref(route);
+  const unblocked = useUnblocked(model?.byId ?? null, routeKey, visibleTaskIds);
   const lastRouteKey = useRef(routeKey);
   useEffect(() => {
     const ids = visibleTaskIds();
@@ -287,17 +289,19 @@ const Workspace = () => {
             {route.kind === 'history' ? (
               <HistoryView model={model} />
             ) : (
-              <TaskPage
-                route={route}
-                model={model}
-                expanded={expanded}
-                selectedId={selectedId}
-                onOpen={(id) => (expanded?.id === id ? closeEditor() : open(id))}
-                onDoneThen={doneThen}
-              onReschedule={(id) => open(id, 'when')}
-                onClose={closeEditor}
-                onOpenTask={openTask}
-              />
+              <UnblockedProvider value={unblocked}>
+                <TaskPage
+                  route={route}
+                  model={model}
+                  expanded={expanded}
+                  selectedId={selectedId}
+                  onOpen={(id) => (expanded?.id === id ? closeEditor() : open(id))}
+                  onDoneThen={doneThen}
+                  onReschedule={(id) => open(id, 'when')}
+                  onClose={closeEditor}
+                  onOpenTask={openTask}
+                />
+              </UnblockedProvider>
             )}
           </div>
         </main>

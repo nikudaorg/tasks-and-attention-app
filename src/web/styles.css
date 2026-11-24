@@ -231,6 +231,7 @@ kbd {
 .pill.waiting { background: var(--amber-tint); color: var(--amber); }
 .pill.due { background: var(--amber-fill); color: #1f1200; }
 .pill.blocked { background: var(--violet-tint); color: var(--violet); }
+.pill.unblocked { background: var(--green-tint); color: var(--green); }
 .pill.done-at { background: transparent; color: var(--ink-3); font-weight: 500; }
 
 .list-pill { border: 0; cursor: pointer; text-decoration: none; }
@@ -437,7 +438,7 @@ kbd {
   .scrim { position: fixed; inset: 0; z-index: 25; background: rgb(0 0 0 / 0.6); }
   .menu-toggle { display: inline-grid; }
   .main-inner { padding: 18px 14px 80px; }
-  .row .meta .pill:not(.due, .sched-ask, .remind-ask) { display: none; }
+  .row .meta .pill:not(.due, .sched-ask, .remind-ask, .unblocked) { display: none; }
   .fields, .waiting-box { grid-template-columns: 1fr; gap: 4px 0; }
   .fields { margin-left: 0; }
   .editor-notes { margin-left: 0; width: 100%; }

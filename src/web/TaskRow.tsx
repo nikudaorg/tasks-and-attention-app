@@ -1,4 +1,4 @@
-import { Bell, CalendarClock, Check, CircleQuestionMark, CornerDownRight, Hourglass, Link2, StickyNote, Star } from 'lucide-react';
+import { Bell, CalendarClock, Check, CircleQuestionMark, CornerDownRight, Hourglass, Link2, StickyNote, Star, Unlink2 } from 'lucide-react';
 import { useState } from 'react';
 import { isActive, isSettled, scheduleEnd, scheduleState, type TaskId } from '../domain/index.ts';
 import { useClock } from './clock.tsx';
@@ -10,6 +10,7 @@ import type { Model } from './model.ts';
 import { useTaskDrag } from './dragging.tsx';
 import { RemindForm } from './RemindField.tsx';
 import { hint } from './shortcuts.ts';
+import { useIsUnblocked } from './unblocked.ts';
 
 export const CheckButton = ({ view }: { view: TaskView }) => {
   const actions = useActions();
@@ -64,9 +65,14 @@ export const StarButton = ({ view }: { view: TaskView }) => {
 
 export const StatusPill = ({ view, model }: { view: TaskView; model: Model }) => {
   const { status, task } = view;
+  const unblocked = useIsUnblocked(task.id);
   switch (status.kind) {
     case 'next':
-      return null;
+      return unblocked ? (
+        <span className="pill unblocked" title="What it was waiting for is done">
+          <Unlink2 size={12} /> Unblocked
+        </span>
+      ) : null;
     case 'waiting': {
       if (task.state.kind !== 'waiting') return null;
       return status.reviewDue ? (
