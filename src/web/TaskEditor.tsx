@@ -321,6 +321,7 @@ export const TaskEditor = ({
               </button>
             </div>
             {status.kind === 'blocked' && <span className="pill blocked">Blocked by {plural(status.by.length, 'unfinished task')}</span>}
+            {status.kind === 'scheduled' && <span className="pill sched">In Scheduled until a day before</span>}
           </div>
 
           <label className="field-label" htmlFor={`when-${task.id}`}>When</label>

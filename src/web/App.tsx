@@ -242,6 +242,7 @@ const Workspace = () => {
           goNext: go({ kind: 'view', view: 'next' }),
           goWaiting: go({ kind: 'view', view: 'waiting' }),
           goBlocked: go({ kind: 'view', view: 'blocked' }),
+          goScheduled: go({ kind: 'view', view: 'scheduled' }),
           goMaybe: go({ kind: 'view', view: 'maybe' }),
           goDone: go({ kind: 'view', view: 'done' }),
           goArchive: go({ kind: 'view', view: 'archive' }),
@@ -265,7 +266,11 @@ const Workspace = () => {
           archive: onSelected((v) =>
             (v.status.kind === 'archived' ? actions.reopenTask : actions.archiveTask).mutate({ id: v.task.id }),
           ),
-          putInNext: onSelected((v) => actions.reopenTask.mutate({ id: v.task.id })),
+          putInNext: onSelected((v) =>
+            v.status.kind === 'scheduled'
+              ? toast('info', 'This is planned for later. Press D to change or clear its time.')
+              : actions.reopenTask.mutate({ id: v.task.id }),
+          ),
           schedule: onSelected((v) => open(v.task.id, 'when')),
           blocker: onSelected((v) => open(v.task.id, 'blocker')),
           then: onSelected((v) => open(v.task.id, 'then')),

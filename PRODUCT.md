@@ -10,9 +10,10 @@ web
 One person (the owner) managing their own commitments, plus the AI agents they connect to it. The owner captures, sorts and finishes tasks during the workday. Agents create tasks, edit them and mark them done on the owner's behalf.
 
 ## Product Purpose
-A personal task manager inspired by GTD and NirvanaHQ, but simpler. It keeps three kinds of "not now" explicit and separate:
+A personal task manager inspired by GTD and NirvanaHQ, but simpler. It keeps four kinds of "not now" explicit and separate:
 - tasks waiting on something outside (with a recurring review so they don't rot),
 - tasks blocked by other tasks (sequences),
+- tasks planned for a time further than a day ahead,
 - plain open tasks ready to do next.
 Success: nothing waiting gets forgotten, the Next list only shows tasks that can actually be done, and agents can work the list safely because every change can be rolled back.
 
@@ -25,7 +26,7 @@ Self-hosted single-user Node server with SQLite, protected by one API token. The
 ## Capabilities and Constraints
 - Task states: open, waiting (on a named thing, with a review interval in days), maybe (undecided, with an optional reminder day), done, archived (decided against).
 - A due reminder offers the maybe task in Next; the owner does it, puts it back, or archives it.
-- Tasks can be scheduled to a time slot; Focus leads with what is happening now.
+- Tasks can be scheduled to a time slot; Focus leads with what is happening now. An open task whose slot is more than 24 hours away is in Scheduled, not Next (derived, never stored).
 - Blocked is derived: an open task with any blocker that is neither done nor archived. Cycles are rejected.
 - Functional lists: a task belongs to at most one list, and is shown nested under it.
 - Focus: a star that pins a task to the Focus view, as in Nirvana.
@@ -36,7 +37,7 @@ Self-hosted single-user Node server with SQLite, protected by one API token. The
 Visual design follows NirvanaHQ (named by the owner). UI copy is English.
 
 ## Product Principles
-1. Next shows only what can be done now. Anything waiting or blocked lives elsewhere and says why.
+1. Next shows only what can be done now. Anything waiting, blocked or planned for more than a day ahead lives elsewhere and says why.
 2. Waiting is never fire-and-forget. Every waiting task has a review date.
 3. Agents are first-class but can always be undone.
 4. History is append-only.

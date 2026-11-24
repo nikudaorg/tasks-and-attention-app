@@ -9,8 +9,14 @@ export const scheduleEnd = (schedule: Schedule): Timestamp =>
 export const scheduleState = (schedule: Schedule, now: Timestamp): ScheduleState =>
   now < schedule.start ? 'upcoming' : now < scheduleEnd(schedule) ? 'now' : 'over';
 
+const DAY_MS = 86_400_000;
+
+/** Whether the slot starts more than 24 hours from `now`, too far off to act on. */
+export const isFarOff = (schedule: Schedule, now: Timestamp): boolean => Date.parse(schedule.start) > Date.parse(now) + DAY_MS;
+
 export type TaskStatus =
   | { readonly kind: 'next' }
+  | { readonly kind: 'scheduled' }
   | { readonly kind: 'blocked'; readonly by: readonly TaskId[] }
   | { readonly kind: 'waiting'; readonly reviewDue: boolean }
   | { readonly kind: 'maybe'; readonly reminderDue: boolean }
@@ -19,12 +25,12 @@ export type TaskStatus =
 
 /** Whether the task is something to get done: not finished, not undecided, not given up. */
 export const isActive = (status: TaskStatus): boolean =>
-  status.kind === 'next' || status.kind === 'blocked' || status.kind === 'waiting';
+  status.kind === 'next' || status.kind === 'scheduled' || status.kind === 'blocked' || status.kind === 'waiting';
 
 /** Whether nothing more will happen to the task. Settled tasks do not block others. */
 export const isSettled = (kind: TaskStatus['kind'] | Task['state']['kind']): boolean => kind === 'done' || kind === 'archived';
 
-/** Where a task stands right now. Blocked is derived from unsettled blockers, never stored. */
+/** Where a task stands right now. Blocked (by unsettled blockers) and scheduled (planned for a far-off time) are derived, never stored. */
 export const deriveStatus = (task: Task, tasks: Snapshot['tasks'], now: Timestamp): TaskStatus => {
   switch (task.state.kind) {
     case 'done':
@@ -39,7 +45,8 @@ export const deriveStatus = (task: Task, tasks: Snapshot['tasks'], now: Timestam
         const blocker = tasks.get(id);
         return blocker === undefined || !isSettled(blocker.state.kind);
       });
-      return by.length > 0 ? { kind: 'blocked', by } : { kind: 'next' };
+      if (by.length > 0) return { kind: 'blocked', by };
+      return { kind: task.schedule !== null && isFarOff(task.schedule, now) ? 'scheduled' : 'next' };
     }
   }
 };

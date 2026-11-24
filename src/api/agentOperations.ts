@@ -62,7 +62,8 @@ export const agentOperations = {
   list_tasks: operation({
     description:
       'List tasks. `view` narrows to one built-in view: focus (starred, plus waiting tasks due for review), ' +
-      'next (open and not blocked, plus maybe tasks whose reminder is due), waiting, blocked (open with unfinished blockers), ' +
+      'next (open, not blocked and not scheduled more than 24 hours ahead, plus maybe tasks whose reminder is due), waiting, blocked (open with unfinished blockers), ' +
+      'scheduled (open, not blocked, and its slot starts more than 24 hours from now), ' +
       'maybe (undecided, kept in sight), done, archive (decided against for good). Omit `view` for all tasks. ' +
       'Focus also includes unfinished tasks scheduled to start within the next 24 hours, or earlier and not done yet. ' +
       'Each task has `scheduleState`: upcoming, now (its slot is running) or over, or null when unscheduled.',

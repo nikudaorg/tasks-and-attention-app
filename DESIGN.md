@@ -4,7 +4,7 @@ The layout and component language follow NirvanaHQ, as the owner asked. The owne
 
 ## Shell
 
-- A near-black base (`--bg #070708`) with neutral greys, not navy. The 248px sidebar sits one step lighter (`--sidebar #0e0e10`), and the selected nav item is tinted blue (`--sidebar-active`). Built-in views first (Focus, Next, Waiting, Blocked, Maybe, Done, Archive), then Lists, with History and Sign out pinned to the bottom.
+- A near-black base (`--bg #070708`) with neutral greys, not navy. The 248px sidebar sits one step lighter (`--sidebar #0e0e10`), and the selected nav item is tinted blue (`--sidebar-active`). Built-in views first (Focus, Next, Waiting, Blocked, Scheduled, Maybe, Done, Archive), then Lists, with History and Sign out pinned to the bottom.
 - Content capped at 880px. Elevation comes from lighter surfaces plus borders (`--surface`, `--surface-2`, `--surface-3`), because shadows barely show on black.
 - Below 760px the sidebar becomes an off-canvas drawer behind a menu button.
 
@@ -14,7 +14,7 @@ Each state has one colour, used for its icon, pill and badge:
 
 | Role | Token | Use |
 |---|---|---|
-| Primary / Next | `--blue #4c9aff`; `--blue-button #2a6fcc` behind white text | selection, primary buttons, focus rings, Next icon |
+| Primary / Next | `--blue #4c9aff`; `--blue-button #2a6fcc` behind white text | selection, primary buttons, focus rings, Next icon (Scheduled's is `--blue-strong`) |
 | Focus | `--gold #f2b632` | star, Focus badge |
 | Waiting | `--amber-fill #e08a1e` (dark text on top), `--amber #f7ad55` text, `--amber-tint` | waiting pills, due-for-review badge and band |
 | Blocked | `--violet #ab9bff`, `--violet-tint` | "After …" pills, blocked chips |

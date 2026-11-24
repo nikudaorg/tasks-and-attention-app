@@ -73,6 +73,9 @@ export const StatusPill = ({ view, model }: { view: TaskView; model: Model }) =>
           <Unlink2 size={12} /> Unblocked
         </span>
       ) : null;
+    // The time itself is in SchedulePill.
+    case 'scheduled':
+      return null;
     case 'waiting': {
       if (task.state.kind !== 'waiting') return null;
       return status.reviewDue ? (

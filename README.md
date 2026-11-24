@@ -4,13 +4,14 @@
 
 A personal GTD-style task manager, inspired by NirvanaHQ but simpler. Self-hosted, single user, with an API for AI agents.
 
-- **Next**: open tasks you can do now. Finished tasks stay for 24 hours, crossed out at the bottom of their list.
+- **Next**: open tasks you can do now. Tasks planned for more than 24 hours ahead are in Scheduled instead. Finished tasks stay for 24 hours, crossed out at the bottom of their list.
 - **Waiting**: tasks waiting on someone or something. Each has a review interval you type when you create it: `3`, `3d`, `2w` or `1m` (`↑`/`↓` step through common values). Set it in the Waiting page's quick add, or press `w` on any task. When the review comes due, the task shows up in Focus and the sidebar badge turns amber. "Still waiting" pushes the next review one interval ahead.
 - **Blocked**: open tasks whose blockers (other tasks) aren't done yet. Blocking is a graph, so you can build sequences ("Then…" in the task editor) or depend on several tasks at once. Cycles are rejected. When finishing a task unblocks another, the freed task carries an "Unblocked" badge until you leave the first page you see it on.
 - **Lists** (e.g. "Buy", "Calls"): group tasks by context. A list says nothing about order; each task in it keeps its own blockers. On every page except Done, a list's tasks are nested under its name. Drag a task onto another list (in the page, the sidebar, or the bar that appears while dragging) to move it; on touch, press and hold first.
 - **Maybe**: things you may never do but want to keep in sight. You can type when to be reminded (`2w`, `fri`, `28.11`, `mar 1`) or leave it empty. When that day comes, the task is offered at the top of Next, in its own panel: **Do it**, **Back to Maybe** (with a new reminder or none), or **Archive**. Maybe tasks have no star or time slot; giving them one puts them in Next.
 - **Archive**: things you decided not to do. They stop blocking other tasks.
 - **Scheduled time**: give any task a time slot by typing it: `15:00`, `tomorrow 9:30 1h`, `fri 14-15:30`, `28.11 10:00 45m`, `nov 28 3pm`, `in 2h`, `now`. Times use `:`, dates use `.` (day.month), and a slot without a length lasts 30 minutes. In quick add, end the title with `@ <time>` (e.g. `Call the bank @ tomorrow 10:00`); on a task, press `d` or use the **When** field.
+- **Scheduled**: tasks whose time is more than 24 hours away, soonest first. Each moves to Next by itself 24 hours before it starts. Blocked and waiting tasks stay on their own pages whatever their time.
 - **Focus** (the home page): a highlighted card for whatever is scheduled right now, with time left, then **earlier** tasks whose time has passed (each asks “Did you do it?”, with Yes or Not yet to pick another time), the rest of **today**, waiting tasks **due for review**, and **starred** tasks. When nothing is running it says so and shows what's up next.
 - **History**: every change from the UI or an agent, with a diff. "Restore to here" puts everything back as it was right after that change. The restore is recorded as a new change, so nothing is erased and you can undo the restore the same way. Agents can't see or use history.
 
@@ -21,7 +22,7 @@ Press `?` in the app for the full list.
 | Keys | Action |
 |---|---|
 | `n` | New task |
-| `g` then `f` / `n` / `w` / `b` / `m` / `d` / `a`, or `1`–`7` | Go to Focus / Next / Waiting / Blocked / Maybe / Done / Archive |
+| `g` then `f` / `n` / `w` / `b` / `s` / `m` / `d` / `a`, or `1`–`8` | Go to Focus / Next / Waiting / Blocked / Scheduled / Maybe / Done / Archive |
 | `g` then `h` | Go to History |
 | `Ctrl/⌘ Z` | Undo the last change. Press again to keep going back; each undo is recorded in History. |
 | `j` `k` or `↓` `↑` | Move the selection |

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { isActive, type TaskStatus } from './logic.ts';
 import type { Task, Timestamp } from './schema.ts';
 
-export const taskViewNames = ['focus', 'next', 'waiting', 'blocked', 'maybe', 'done', 'archive'] as const;
+export const taskViewNames = ['focus', 'next', 'waiting', 'blocked', 'scheduled', 'maybe', 'done', 'archive'] as const;
 export const taskViewNameSchema = z.enum(taskViewNames);
 export type TaskViewName = z.infer<typeof taskViewNameSchema>;
 

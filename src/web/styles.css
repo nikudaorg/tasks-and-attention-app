@@ -110,6 +110,7 @@ input, textarea { caret-color: var(--blue); }
 .icon-next { color: var(--blue); }
 .icon-waiting { color: var(--amber-fill); }
 .icon-blocked { color: var(--violet); }
+.icon-scheduled { color: var(--blue-strong); }
 .icon-maybe { color: var(--teal); }
 .icon-archive { color: var(--ink-3); }
 .icon-done { color: var(--green-fill); }

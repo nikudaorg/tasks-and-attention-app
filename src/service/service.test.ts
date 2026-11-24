@@ -146,6 +146,27 @@ test('scheduled tasks know whether their slot is upcoming, running or over, and 
   advanceDays(1);
 });
 
+test('a task planned for more than a day ahead is in Scheduled, and in Next from 24 hours before', () => {
+  const { service, advanceDays } = setup();
+  const at = (start: string) => ({ start: start as Timestamp, minutes: 30 });
+  const far = created(service.createTask(ui, { title: 'Dentist', schedule: at('2026-01-03T09:00:00.000Z') }));
+  const near = created(service.createTask(ui, { title: 'Standup', schedule: at('2026-01-02T09:00:00.000Z') }));
+  assert.deepEqual(statusOf(service, far.id), { kind: 'scheduled' });
+  assert.deepEqual(viewsOf(service, far.id, '2026-01-01T09:00:00.000Z'), ['scheduled']);
+  assert.deepEqual(statusOf(service, near.id), { kind: 'next' });
+
+  const step = created(service.addNextStep(ui, { afterId: far.id, title: 'Pay the dentist' }));
+  service.updateTask(ui, { id: step.id, schedule: at('2026-01-09T09:00:00.000Z') });
+  assert.deepEqual(statusOf(service, step.id), { kind: 'blocked', by: [far.id] });
+
+  advanceDays(1);
+  assert.deepEqual(statusOf(service, far.id), { kind: 'next' });
+  service.completeTask(ui, far.id);
+  assert.deepEqual(statusOf(service, step.id), { kind: 'scheduled' });
+  service.updateTask(ui, { id: step.id, schedule: null });
+  assert.deepEqual(statusOf(service, step.id), { kind: 'next' });
+});
+
 test('tasks stored before scheduling existed read as unscheduled', () => {
   const legacy = { id: 'a', title: 'Old', notes: '', state: { kind: 'open' }, listId: null, blockedBy: [], focused: false,
     createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' };

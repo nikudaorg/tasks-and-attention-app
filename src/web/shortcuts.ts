@@ -14,9 +14,10 @@ export const shortcuts = [
   { id: 'goNext', group: 'Go to', keys: ['g n', '2'], label: 'Next' },
   { id: 'goWaiting', group: 'Go to', keys: ['g w', '3'], label: 'Waiting' },
   { id: 'goBlocked', group: 'Go to', keys: ['g b', '4'], label: 'Blocked' },
-  { id: 'goMaybe', group: 'Go to', keys: ['g m', '5'], label: 'Maybe' },
-  { id: 'goDone', group: 'Go to', keys: ['g d', '6'], label: 'Done' },
-  { id: 'goArchive', group: 'Go to', keys: ['g a', '7'], label: 'Archive' },
+  { id: 'goScheduled', group: 'Go to', keys: ['g s', '5'], label: 'Scheduled' },
+  { id: 'goMaybe', group: 'Go to', keys: ['g m', '6'], label: 'Maybe' },
+  { id: 'goDone', group: 'Go to', keys: ['g d', '7'], label: 'Done' },
+  { id: 'goArchive', group: 'Go to', keys: ['g a', '8'], label: 'Archive' },
   { id: 'goHistory', group: 'Go to', keys: ['g h'], label: 'History' },
 
   { id: 'down', group: 'Selected task', keys: ['j', 'ArrowDown'], label: 'Select next task' },

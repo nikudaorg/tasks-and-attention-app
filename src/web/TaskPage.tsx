@@ -1,9 +1,9 @@
 import { Archive, ArrowRightCircle, Bell, CalendarClock, CircleCheck, CircleQuestionMark, Clock3, Hourglass, Inbox, Lightbulb, Link2, Pencil, Plus, Star, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { isActive, listColors, toTimestamp, type List, type ListId, type TaskId, type TaskViewName } from '../domain/index.ts';
+import { isActive, isFarOff, listColors, toTimestamp, type List, type ListId, type TaskId, type TaskViewName } from '../domain/index.ts';
 import { formatSlot, parseWhen } from './when.ts';
 import type { TaskView } from '../service/index.ts';
-import { useActions } from './actions.tsx';
+import { useActions, useToast } from './actions.tsx';
 import { dayHeading, plural } from './format.ts';
 import {
   byArchivedDesc,
@@ -44,9 +44,10 @@ type Section = {
 
 export const viewMeta: Record<TaskViewName, { title: string; icon: ReactNode; blurb: string }> = {
   focus: { title: 'Focus', icon: <Star size={20} className="icon-focus" fill="currentColor" />, blurb: 'What is happening now, the rest of today, check-ins that are due, and starred tasks.' },
-  next: { title: 'Next', icon: <ArrowRightCircle size={20} className="icon-next" />, blurb: 'Everything you can do right now. Nothing here is waiting or blocked. Finished tasks stay for a day.' },
+  next: { title: 'Next', icon: <ArrowRightCircle size={20} className="icon-next" />, blurb: 'Everything you can do right now. Nothing here is waiting, blocked or more than a day away. Finished tasks stay for a day.' },
   waiting: { title: 'Waiting', icon: <Hourglass size={20} className="icon-waiting" />, blurb: 'Out of your hands for now. Each one comes back for review on schedule.' },
   blocked: { title: 'Blocked', icon: <Link2 size={20} className="icon-blocked" />, blurb: 'Tasks that wait for other tasks. They move to Next when their blockers are done.' },
+  scheduled: { title: 'Scheduled', icon: <CalendarClock size={20} className="icon-scheduled" />, blurb: 'Planned for a time more than a day away. Each one moves to Next 24 hours before it starts.' },
   maybe: { title: 'Maybe', icon: <Lightbulb size={20} className="icon-maybe" />, blurb: 'Things you may never do but want to keep in sight. Ones with a reminder come back to Next on that day.' },
   done: { title: 'Done', icon: <CircleCheck size={20} className="icon-done" />, blurb: 'Completed tasks, newest first.' },
   archive: { title: 'Archive', icon: <Archive size={20} className="icon-archive" />, blurb: 'Things you decided not to do. They no longer block anything.' },
@@ -57,6 +58,7 @@ const emptyCopy: Record<TaskViewName | 'list', { title: string; body: string }> 
   next: { title: 'Nothing to do next', body: 'Add a task above, or check what is waiting.' },
   waiting: { title: 'Not waiting on anything', body: 'When a task depends on someone else, mark it Waiting so it comes back for review.' },
   blocked: { title: 'Nothing is blocked', body: 'Open a task and add a step under “Then” to start a sequence.' },
+  scheduled: { title: 'Nothing planned further ahead', body: 'Press D on a task and type a day, like “fri 15:00”.' },
   maybe: { title: 'Nothing in Maybe', body: 'Add something above, or press M on any task you are no longer sure about.' },
   done: { title: 'No completed tasks yet', body: 'Finished tasks collect here.' },
   archive: { title: 'The archive is empty', body: 'Press A on a task you have decided not to do.' },
@@ -74,6 +76,7 @@ const sectionsFor = (route: Exclude<Route, { kind: 'history' }>, model: Model, c
       { key: 'next', title: 'Next', tone: 'plain', tasks: of('next').sort(byFocusThenAge) },
       { key: 'waiting', title: 'Waiting', tone: 'plain', tasks: of('waiting').sort(byNextReview) },
       { key: 'blocked', title: 'Blocked', tone: 'plain', tasks: of('blocked').sort(byFocusThenAge) },
+      { key: 'scheduled', title: 'Scheduled', tone: 'plain', tasks: of('scheduled').sort(byScheduleStart) },
       { key: 'maybe', title: 'Maybe', tone: 'plain', tasks: maybe.filter((v) => !reminderDue(v)).sort(byReminder) },
       { key: 'done', title: 'Done', tone: 'plain', tasks: of('done').sort(byCompletedDesc), folded: true },
       { key: 'archive', title: 'Archive', tone: 'plain', tasks: of('archived').sort(byArchivedDesc), folded: true },
@@ -120,6 +123,8 @@ const sectionsFor = (route: Exclude<Route, { kind: 'history' }>, model: Model, c
         },
       ];
     }
+    case 'scheduled':
+      return [{ key: 'all', title: null, tone: 'plain', tasks: tasks.sort(byScheduleStart) }];
     case 'maybe':
       return [{ key: 'all', title: null, tone: 'plain', tasks: tasks.sort(byReminder) }];
     case 'archive':
@@ -155,6 +160,7 @@ const splitSchedule = (text: string): { readonly title: string; readonly when: s
 
 const QuickAdd = ({ mode }: { mode: QuickAddMode }) => {
   const actions = useActions();
+  const toast = useToast();
   const clock = useClock();
   const [title, setTitle] = useState('');
   // Maybe tasks have no time slot, so there “@” is just text.
@@ -199,6 +205,10 @@ const QuickAdd = ({ mode }: { mode: QuickAddMode }) => {
         ...(mode.focused && when.kind !== 'valid' ? { focused: true } : {}),
         ...schedule,
       });
+      // Focus and Next don't show it yet, so say where it went.
+      if (mode.listId === null && schedule.schedule !== undefined && isFarOff(schedule.schedule, clock.view.now)) {
+        toast('info', 'Added to Scheduled. It moves to Next a day before.');
+      }
     }
     setTitle('');
     input.current?.focus();
