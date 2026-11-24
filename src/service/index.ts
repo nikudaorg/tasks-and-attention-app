@@ -7,6 +7,7 @@ export {
   setWaitingInput,
   setMaybeInput,
   addNextStepInput,
+  completeThenAddInput,
   createListInput,
   updateListInput,
   listIdInput,

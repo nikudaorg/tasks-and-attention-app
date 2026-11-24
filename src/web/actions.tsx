@@ -46,6 +46,7 @@ const useCreateActions = () => {
     addNextStep: useMutation(trpc.addNextStep.mutationOptions(handlers)),
     updateTask: useMutation(trpc.updateTask.mutationOptions(handlers)),
     completeTask: useMutation(trpc.completeTask.mutationOptions(handlers)),
+    completeThenAdd: useMutation(trpc.completeThenAdd.mutationOptions(handlers)),
     reopenTask: useMutation(trpc.reopenTask.mutationOptions(handlers)),
     setWaiting: useMutation(trpc.setWaiting.mutationOptions(handlers)),
     setMaybe: useMutation(trpc.setMaybe.mutationOptions(handlers)),

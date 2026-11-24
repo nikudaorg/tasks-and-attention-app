@@ -4,7 +4,7 @@ import type { TaskView } from '../service/index.ts';
 import { useClock } from './clock.tsx';
 import { byScheduleStart, slotState, type Model } from './model.ts';
 import { useTaskDrag } from './dragging.tsx';
-import { CheckButton, StatusPill } from './TaskRow.tsx';
+import { CheckButton, DoneThenButton, StatusPill } from './TaskRow.tsx';
 import { formatSlot, humanMinutes, minutesBetween, slotTimes } from './when.ts';
 
 /** A task whose time slot is running right now: the one thing the home page puts first. */
@@ -13,11 +13,13 @@ export const NowCard = ({
   model,
   selected,
   onOpen,
+  onDoneThen,
 }: {
   view: TaskView;
   model: Model;
   selected: boolean;
   onOpen: () => void;
+  onDoneThen: (view: TaskView) => void;
 }) => {
   const { now } = useClock();
   const drag = useTaskDrag(view);
@@ -47,6 +49,7 @@ export const NowCard = ({
       </div>
       <div className="now-main">
         <CheckButton view={view} />
+        <DoneThenButton view={view} onDoneThen={onDoneThen} />
         <button type="button" className="now-title" onClick={onOpen}>
           {view.task.title}
         </button>

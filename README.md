@@ -27,6 +27,7 @@ Press `?` in the app for the full list.
 | `j` `k` or `↓` `↑` | Move the selection |
 | `Enter` / `o` | Open or close the selected task |
 | `x` | Done (or reopen) |
+| `c` | Done, and add the task that comes next (same list, linked to this one, in Next by default); opens it for editing, where you can pick another state |
 | `s` | Star (Focus) |
 | `d` | Schedule: jump to the When field |
 | `w` | Mark waiting: opens the "Waiting for" field |

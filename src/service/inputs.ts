@@ -77,6 +77,11 @@ export const addNextStepInput = z.object({
   title: titleSchema,
 });
 
+export const completeThenAddInput = z.object({
+  id: taskIdSchema,
+  title: titleSchema.describe('Title of the task that comes next.'),
+});
+
 export const createListInput = z.object({ name: listSchema.shape.name, color: listColorSchema });
 
 export const updateListInput = z.object({

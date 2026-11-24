@@ -18,6 +18,8 @@ export const describeError = (error: ServiceError): string => {
       return 'A task cannot be blocked by itself.';
     case 'dependencyCycle':
       return `“${error.blockerTitle}” already waits on this task, so it cannot also block it.`;
+    case 'alreadySettled':
+      return `“${error.title}” is already done or archived.`;
     case 'nothingToUndo':
       return 'Nothing left to undo.';
     case 'notWaiting':

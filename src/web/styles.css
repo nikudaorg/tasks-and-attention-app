@@ -174,6 +174,7 @@ kbd {
 /* Long titles wrap: the buttons stay on the first line, and the pills drop below when they don't fit beside it. */
 .row > .check { margin-top: 5px; }
 .row > .star { margin-top: 4px; }
+.row > .done-then { margin-top: 4px; }
 .row-body { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 12px; }
 .row .title {
   flex: 1 1 auto; min-width: 0; max-width: 100%; overflow-wrap: anywhere;
@@ -202,6 +203,12 @@ kbd {
   flex-shrink: 0; border: 0; background: transparent; padding: 2px; display: inline-grid; color: var(--ink-4);
   border-radius: 4px; transition: color 120ms, transform 200ms var(--ease);
 }
+.done-then {
+  flex-shrink: 0; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: transparent;
+  display: grid; place-items: center; color: var(--ink-4); transition: color 120ms;
+}
+.done-then:hover { color: var(--green); }
+.done-then:disabled { cursor: default; }
 .star:hover { color: var(--gold); }
 .star.on { color: var(--gold); }
 .star.on svg { fill: var(--gold); }
@@ -274,6 +281,7 @@ kbd {
 }
 .editor-title { border: 0; outline: 0; resize: none; overflow: hidden; background: transparent; }
 .editor-top .check, .editor-top .star { margin-top: 3px; }
+.editor-top .done-then { margin-top: 2px; }
 .editor-notes {
   display: block; width: 100%; margin: 8px 0 12px 26px; width: calc(100% - 26px);
   border: 0; outline: 0; resize: none; background: transparent; color: var(--ink-2);
@@ -402,14 +410,14 @@ kbd {
 /* ---------- toast ---------- */
 
 .toast {
-  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 50;
+  position: fixed; inset-inline: 0; bottom: 24px; margin-inline: auto; width: max-content; z-index: 50;
   display: flex; align-items: center; gap: 10px; max-width: min(560px, calc(100vw - 32px));
   padding: 10px 14px; border-radius: 8px; background: var(--surface-3); border: 1px solid var(--line-hover); color: var(--ink); box-shadow: var(--shadow-pop);
   animation: toast-in 280ms var(--ease);
 }
 .toast.error { background: #3a1212; border-color: #6e2323; }
 .toast button { border: 0; background: none; color: var(--ink-2); font-weight: 600; }
-@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 8px); } }
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
 
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
@@ -503,6 +511,8 @@ kbd {
 .now-meta { margin-left: auto; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .now-main { display: flex; align-items: flex-start; gap: 12px; margin: 10px 0 4px; }
 .now-main .check { width: 22px; height: 22px; margin-top: 2px; }
+.now-main .done-then { margin-top: 3px; color: var(--ink-3); }
+.now-main .done-then:hover { color: var(--green); }
 .now-title {
   min-width: 0; overflow-wrap: anywhere;
   border: 0; background: none; padding: 0; text-align: left; cursor: pointer;

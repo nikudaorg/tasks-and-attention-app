@@ -15,7 +15,8 @@ export const listColors = ['blue', 'green', 'amber', 'red', 'violet', 'teal', 'p
 export const listColorSchema = z.enum(listColors);
 export type ListColor = z.infer<typeof listColorSchema>;
 
-export const titleSchema = z.string().trim().min(1).max(500);
+export const TITLE_MAX = 500;
+export const titleSchema = z.string().trim().min(1).max(TITLE_MAX);
 export const notesSchema = z.string().max(20_000);
 export const reviewEveryDaysSchema = z.number().int().min(1).max(365);
 export const waitingForSchema = z.string().trim().min(1).max(500);

@@ -5,7 +5,7 @@ import type { TaskView } from '../service/index.ts';
 import { useActions } from './actions.tsx';
 import { dateTime, plural, relativeDay, shortDate } from './format.ts';
 import type { Model } from './model.ts';
-import { CheckButton, StarButton } from './TaskRow.tsx';
+import { CheckButton, DoneThenButton, StarButton } from './TaskRow.tsx';
 import { intervalLength } from './interval.ts';
 import { ReviewEvery } from './ReviewEvery.tsx';
 import { ReminderField, RemindForm } from './RemindField.tsx';
@@ -143,12 +143,14 @@ export const TaskEditor = ({
   model,
   focus,
   onClose,
+  onDoneThen,
   onOpenTask,
 }: {
   view: TaskView;
   model: Model;
   focus: EditorFocus;
   onClose: () => void;
+  onDoneThen: (view: TaskView) => void;
   onOpenTask: (id: TaskId) => void;
 }) => {
   const actions = useActions();
@@ -237,6 +239,7 @@ export const TaskEditor = ({
       >
         <div className="editor-top">
           <CheckButton view={view} />
+          <DoneThenButton view={view} onDoneThen={onDoneThen} />
           <StarButton view={view} />
           <span className="editor-title-field" data-value={title.draft}>
             <textarea

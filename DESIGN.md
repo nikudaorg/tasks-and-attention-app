@@ -36,7 +36,7 @@ List colours come from eight named swatches (`.c-blue` … `.c-slate`). Each def
 
 ## Components
 
-- **Row**: circle checkbox, star, title, then a meta cluster (notes mark, status pill). List membership is never a tag on the task. Waiting tasks that are due for review get inline "Still waiting" and "Not anymore" actions.
+- **Row**: circle checkbox, "done, then" arrow (completes the task and opens its follow-up), star, title, then a meta cluster (notes mark, status pill). List membership is never a tag on the task. Waiting tasks that are due for review get inline "Still waiting" and "Not anymore" actions.
 - **Sublists**: everywhere but Done (and a list's own page), tasks in a list sit indented under the list's dot and name in its colour, after the section's loose tasks; lists keep the sidebar's order.
 - **Dragging between lists**: the dragged title follows the pointer as a small card, the source row dims, and the place under the pointer gets a dashed blue outline. A tray at the bottom offers every list plus "No list", so lists with no tasks on the page, and phones, work too.
 - **From Maybe**: a teal-bordered panel at the top of Next holding tasks whose reminder is due. Each asks "Want to do this now?" with Do it / Back to Maybe / Archive; Back to Maybe swaps in the typed reminder field.

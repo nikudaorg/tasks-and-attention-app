@@ -379,6 +379,7 @@ export const TaskPage = ({
   expanded,
   selectedId,
   onOpen,
+  onDoneThen,
   onReschedule,
   onClose,
   onOpenTask,
@@ -388,6 +389,7 @@ export const TaskPage = ({
   expanded: Expanded | null;
   selectedId: TaskId | null;
   onOpen: (id: TaskId) => void;
+  onDoneThen: (view: TaskView) => void;
   onReschedule: (id: TaskId) => void;
   onClose: () => void;
   onOpenTask: (id: TaskId) => void;
@@ -462,9 +464,9 @@ export const TaskPage = ({
             });
           const renderTask = (v: TaskView) =>
             v.task.id === expanded?.id ? (
-              <TaskEditor key={v.task.id} view={v} model={model} focus={expanded.focus} onClose={onClose} onOpenTask={onOpenTask} />
+              <TaskEditor key={v.task.id} view={v} model={model} focus={expanded.focus} onClose={onClose} onDoneThen={onDoneThen} onOpenTask={onOpenTask} />
             ) : section.tone === 'now' ? (
-              <NowCard key={v.task.id} view={v} model={model} selected={v.task.id === selectedId} onOpen={() => onOpen(v.task.id)} />
+              <NowCard key={v.task.id} view={v} model={model} selected={v.task.id === selectedId} onOpen={() => onOpen(v.task.id)} onDoneThen={onDoneThen} />
             ) : (
               <TaskRow
                 key={v.task.id}
@@ -472,6 +474,7 @@ export const TaskPage = ({
                 model={model}
                 selected={v.task.id === selectedId}
                 onOpen={() => onOpen(v.task.id)}
+                onDoneThen={onDoneThen}
                 onReschedule={onReschedule}
               />
             );

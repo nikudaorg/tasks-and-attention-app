@@ -210,3 +210,21 @@ test('a task cannot be created in Maybe and planned at the same time', () => {
   assert.equal(createTaskInput.safeParse({ title: 'A', maybe, focused: true }).success, false);
   assert.equal(createTaskInput.safeParse({ title: 'A', maybe, waiting: { waitingFor: 'B', reviewEveryDays: 1 } }).success, false);
 });
+
+test('completing a task can add the next one, ready to do, as one undoable change', () => {
+  const { service } = setup();
+  const list = created(service.createList(ui, { name: 'Calls', color: 'blue' }) as never) as unknown as { id: never };
+  const a = created(service.createTask(ui, { title: 'Call', listId: list.id, waiting: { waitingFor: 'Anna', reviewEveryDays: 2 } }));
+  const b = created(service.completeThenAdd(ui, { id: a.id, title: 'Send the summary' }));
+
+  assert.deepEqual(statusOf(service, a.id), { kind: 'done' });
+  assert.deepEqual(statusOf(service, b.id), { kind: 'next' });
+  const added = service.task(b.id);
+  assert.equal(added.kind === 'found' && added.view.task.listId, list.id);
+  assert.deepEqual(added.kind === 'found' && added.view.task.blockedBy, [a.id]);
+
+  assert.deepEqual(service.completeThenAdd(ui, { id: a.id, title: 'Again' }), { kind: 'failed', error: { kind: 'alreadySettled', title: 'Call' } });
+  service.undo();
+  assert.equal(service.task(b.id).kind, 'taskNotFound');
+  assert.deepEqual(statusOf(service, a.id), { kind: 'waiting', reviewDue: false });
+});

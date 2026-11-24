@@ -4,6 +4,7 @@ import {
   deriveStatus,
   dependentsOf,
   diffSnapshots,
+  isSettled,
   rewind,
   toTimestamp,
   wouldCycle,
@@ -20,6 +21,7 @@ import {
 import type { Draft, Step, Store } from '../store/index.ts';
 import type {
   addNextStepInput,
+  completeThenAddInput,
   createListInput,
   CreateTaskInput,
   changePageInput,
@@ -163,6 +165,17 @@ export const createService = (store: Store, clock: () => Date) => {
     }));
   };
 
+  /** Creates an open task that is blocked by `after`, in the same list. */
+  const insertAfter = (draft: Draft, after: Task, title: string) =>
+    insertTask(draft, {
+      title,
+      blockedBy: [after.id],
+      ...(after.listId === null ? {} : { listId: after.listId }),
+    });
+
+  const complete = (draft: Draft, task: Task): Task =>
+    put(draft, task, { state: { kind: 'done', completedAt: now() }, focused: false });
+
   return {
     // ---- queries ----
 
@@ -190,11 +203,7 @@ export const createService = (store: Store, clock: () => Date) => {
       store.transact(source, (draft) => {
         const after = getTask(draft, input.afterId);
         if (after.kind === 'abort') return after;
-        const inserted = insertTask(draft, {
-          title: input.title,
-          blockedBy: [after.task.id],
-          ...(after.task.listId === null ? {} : { listId: after.task.listId }),
-        });
+        const inserted = insertAfter(draft, after.task, input.title);
         return inserted.kind === 'abort'
           ? inserted
           : commit(`Added ${quote(inserted.task.title)} after ${quote(after.task.title)}`, inserted.task);
@@ -227,7 +236,17 @@ export const createService = (store: Store, clock: () => Date) => {
     completeTask: (source: ChangeSource, id: TaskId) =>
       editTask(source, id, (draft, task) => {
         if (task.state.kind === 'done') return commit('', task);
-        return commit(`Completed ${quote(task.title)}`, put(draft, task, { state: { kind: 'done', completedAt: now() }, focused: false }));
+        return commit(`Completed ${quote(task.title)}`, complete(draft, task));
+      }),
+
+    /** Completes a task and adds the one that comes after it, as one change. The new task starts out open. */
+    completeThenAdd: (source: ChangeSource, input: z.infer<typeof completeThenAddInput>) =>
+      editTask(source, input.id, (draft, task) => {
+        if (isSettled(task.state.kind)) return abort({ kind: 'alreadySettled', title: task.title } as const);
+        const inserted = insertAfter(draft, task, input.title);
+        if (inserted.kind === 'abort') return inserted;
+        complete(draft, task);
+        return commit(`Completed ${quote(task.title)} and added ${quote(inserted.task.title)} after it`, inserted.task);
       }),
 
     reopenTask: (source: ChangeSource, id: TaskId) =>

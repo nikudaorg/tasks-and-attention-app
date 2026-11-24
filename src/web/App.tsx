@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Check, Menu } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { homeView, type TaskId, type ViewClock } from '../domain/index.ts';
+import { homeView, isSettled, TITLE_MAX, type TaskId, type ViewClock } from '../domain/index.ts';
 import { ClockProvider, useClock } from './clock.tsx';
 import { ActionsProvider, useActions, useToast } from './actions.tsx';
 import { session, trpc } from './client.ts';
@@ -74,6 +74,9 @@ const Login = ({ reason }: { reason: Extract<Session, { kind: 'signedOut' }>['re
   );
 };
 
+/** A stand-in title, selected for typing over as soon as the new task opens. */
+const followUpTitle = (title: string): string => `Next after: ${title}`.slice(0, TITLE_MAX);
+
 /** Whether the task is shown on the page for `route`. */
 const visibleOn = (route: Route, view: TaskView, clock: ViewClock): boolean => {
   switch (route.kind) {
@@ -104,6 +107,8 @@ const Workspace = () => {
   const lastIndex = useRef(0);
   /** A task we are navigating to; it is not on screen until the route changes. */
   const jumpingTo = useRef<TaskId | null>(null);
+  /** A task just added by “done, then”: its editor stays open when its state, and so its page, changes. */
+  const justAdded = useRef<TaskId | null>(null);
 
   // Keep the selection on screen: when the selected task leaves the view (done, now waiting,
   // another page), select whatever now sits where it was.
@@ -127,7 +132,15 @@ const Workspace = () => {
       document.querySelector(`.main [data-task-id="${selectedId}"]`)?.scrollIntoView({ block: 'nearest' });
       return;
     }
-    if (expanded !== null && !ids.includes(expanded.id)) setExpanded(null);
+    if (expanded !== null && !ids.includes(expanded.id)) {
+      const moved = model?.byId.get(expanded.id);
+      if (moved !== undefined && moved.task.id === justAdded.current && !isSettled(moved.status.kind)) {
+        jumpingTo.current = moved.task.id;
+        location.hash = routeHref({ kind: 'view', view: homeView(moved.status) });
+        return;
+      }
+      setExpanded(null);
+    }
     if (selectedId !== null) setSelectedId(ids[Math.min(lastIndex.current, ids.length - 1)] ?? null);
   }, [model, routeKey, selectedId, expanded]);
 
@@ -135,6 +148,11 @@ const Workspace = () => {
     nonce.current += 1;
     setSelectedId(id);
     setExpanded({ id, focus: { intent, nonce: nonce.current } });
+  };
+
+  const closeEditor = () => {
+    justAdded.current = null;
+    setExpanded(null);
   };
 
   const openTask = (id: TaskId) => {
@@ -145,6 +163,25 @@ const Workspace = () => {
       jumpingTo.current = id;
       location.hash = routeHref({ kind: 'view', view: homeView(view.status) });
     }
+  };
+
+  /** Completes the task, adds the one that follows it, and opens that for editing. */
+  const doneThen = ({ task, status }: TaskView) => {
+    if (isSettled(status.kind)) return toast('info', 'This task is already done or archived.');
+    if (actions.completeThenAdd.isPending) return;
+    actions.completeThenAdd.mutate(
+      { id: task.id, title: followUpTitle(task.title) },
+      {
+        onSuccess: (added) => {
+          jumpingTo.current = added.id;
+          justAdded.current = added.id;
+          open(added.id, 'title');
+          // The new task starts out ready to do, so it is on Next and on its list's page, wherever we are.
+          const here = route.kind === 'list' ? route.id === added.listId : route.kind === 'view' && route.view === 'next';
+          if (!here) location.hash = routeHref({ kind: 'view', view: 'next' });
+        },
+      },
+    );
   };
 
   const selected = (): TaskView | undefined =>
@@ -181,7 +218,7 @@ const Workspace = () => {
 
   const close = () => {
     if (helpOpen) setHelpOpen(false);
-    else if (expanded !== null) setExpanded(null);
+    else if (expanded !== null) closeEditor();
     else setSelectedId(null);
   };
 
@@ -203,10 +240,11 @@ const Workspace = () => {
           down: move(1),
           up: move(-1),
           close,
-          open: onSelected((v) => (expanded?.id === v.task.id ? setExpanded(null) : open(v.task.id))),
+          open: onSelected((v) => (expanded?.id === v.task.id ? closeEditor() : open(v.task.id))),
           complete: onSelected((v) =>
             (v.status.kind === 'done' ? actions.reopenTask : actions.completeTask).mutate({ id: v.task.id }),
           ),
+          doneThen: onSelected(doneThen),
           star: onSelected((v) => actions.updateTask.mutate({ id: v.task.id, focused: !v.task.focused })),
           reviewed: onSelected((v) =>
             v.task.state.kind === 'waiting'
@@ -227,7 +265,7 @@ const Workspace = () => {
           delete: onSelected((v) => open(v.task.id, 'delete')),
           saveClose: () => {
             if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-            setExpanded(null);
+            closeEditor();
           },
         },
   );
@@ -254,9 +292,10 @@ const Workspace = () => {
                 model={model}
                 expanded={expanded}
                 selectedId={selectedId}
-                onOpen={(id) => (expanded?.id === id ? setExpanded(null) : open(id))}
-                onReschedule={(id) => open(id, 'when')}
-                onClose={() => setExpanded(null)}
+                onOpen={(id) => (expanded?.id === id ? closeEditor() : open(id))}
+                onDoneThen={doneThen}
+              onReschedule={(id) => open(id, 'when')}
+                onClose={closeEditor}
                 onOpenTask={openTask}
               />
             )}

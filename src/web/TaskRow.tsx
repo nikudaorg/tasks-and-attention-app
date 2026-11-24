@@ -1,6 +1,6 @@
-import { Bell, CalendarClock, Check, CircleQuestionMark, Hourglass, Link2, StickyNote, Star } from 'lucide-react';
+import { Bell, CalendarClock, Check, CircleQuestionMark, CornerDownRight, Hourglass, Link2, StickyNote, Star } from 'lucide-react';
 import { useState } from 'react';
-import { isActive, scheduleEnd, scheduleState, type TaskId } from '../domain/index.ts';
+import { isActive, isSettled, scheduleEnd, scheduleState, type TaskId } from '../domain/index.ts';
 import { useClock } from './clock.tsx';
 import { dayLabel, formatSlot, humanMinutes, minutesBetween } from './when.ts';
 import type { TaskView } from '../service/index.ts';
@@ -23,6 +23,24 @@ export const CheckButton = ({ view }: { view: TaskView }) => {
       onClick={() => (done ? actions.reopenTask : actions.completeTask).mutate({ id: view.task.id })}
     >
       <Check size={12} strokeWidth={3} />
+    </button>
+  );
+};
+
+/** Finishes the task and opens a new one that follows it. */
+export const DoneThenButton = ({ view, onDoneThen }: { view: TaskView; onDoneThen: (view: TaskView) => void }) => {
+  const actions = useActions();
+  if (isSettled(view.status.kind)) return null;
+  return (
+    <button
+      type="button"
+      className="done-then"
+      aria-label={`Complete “${view.task.title}” and add the next task`}
+      title={`Done, then add the next task (${hint('doneThen')})`}
+      disabled={actions.completeThenAdd.isPending}
+      onClick={() => onDoneThen(view)}
+    >
+      <CornerDownRight size={15} strokeWidth={2.2} />
     </button>
   );
 };
@@ -150,12 +168,14 @@ export const TaskRow = ({
   model,
   selected,
   onOpen,
+  onDoneThen,
   onReschedule,
 }: {
   view: TaskView;
   model: Model;
   selected: boolean;
   onOpen: () => void;
+  onDoneThen: (view: TaskView) => void;
   onReschedule: (id: TaskId) => void;
 }) => {
   const actions = useActions();
@@ -173,6 +193,7 @@ export const TaskRow = ({
         slot === 'now' ? ' is-now' : ''
       }`} data-task-id={task.id} aria-current={selected ? 'true' : undefined}>
       <CheckButton view={view} />
+      <DoneThenButton view={view} onDoneThen={onDoneThen} />
       <StarButton view={view} />
       <div className="row-body">
         <button type="button" className="title" onClick={onOpen} aria-expanded={false}>

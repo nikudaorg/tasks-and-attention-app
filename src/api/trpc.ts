@@ -1,6 +1,7 @@
 import { initTRPC, TRPCError } from '@trpc/server';
 import {
   addNextStepInput,
+  completeThenAddInput,
   changePageInput,
   createListInput,
   createTaskInput,
@@ -34,6 +35,7 @@ export const createAppRouter = (service: Service) =>
     addNextStep: t.procedure.input(addNextStepInput).mutation(({ input }) => unwrap(toOutcome(service.addNextStep(ui, input)))),
     updateTask: t.procedure.input(updateTaskInput).mutation(({ input }) => unwrap(toOutcome(service.updateTask(ui, input)))),
     completeTask: t.procedure.input(taskIdInput).mutation(({ input }) => unwrap(toOutcome(service.completeTask(ui, input.id)))),
+    completeThenAdd: t.procedure.input(completeThenAddInput).mutation(({ input }) => unwrap(toOutcome(service.completeThenAdd(ui, input)))),
     reopenTask: t.procedure.input(taskIdInput).mutation(({ input }) => unwrap(toOutcome(service.reopenTask(ui, input.id)))),
     setWaiting: t.procedure.input(setWaitingInput).mutation(({ input }) => unwrap(toOutcome(service.setWaiting(ui, input)))),
     setMaybe: t.procedure.input(setMaybeInput).mutation(({ input }) => unwrap(toOutcome(service.setMaybe(ui, input)))),
