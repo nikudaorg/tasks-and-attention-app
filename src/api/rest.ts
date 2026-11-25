@@ -17,7 +17,7 @@ export const createRestApi = (service: Service) =>
         operations: Object.fromEntries(
           Object.entries(agentOperations).map(([name, op]) => [
             name,
-            { description: op.description, readOnly: op.readOnly, input: z.toJSONSchema(op.input) },
+            { description: op.description, readOnly: op.readOnly, input: z.toJSONSchema(op.input, { io: 'input' }) },
           ]),
         ),
       }),

@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import {
   inView,
+  instantOf,
+  scheduleStart,
   scheduleState,
   taskViewNames,
   type List,
@@ -12,6 +14,7 @@ import {
   type ViewClock,
 } from '../domain/index.ts';
 import type { TaskView } from '../service/index.ts';
+import { localZone } from './zone.ts';
 
 export type Route =
   | { readonly kind: 'view'; readonly view: TaskViewName }
@@ -64,23 +67,21 @@ export const buildModel = (views: readonly TaskView[], lists: readonly List[]): 
 export const inViewOf = (view: TaskViewName, clock: ViewClock) => (v: TaskView): boolean =>
   inView(view, v.task, v.status, clock);
 
-/** Where the task's time slot stands right now; `null` when it is not scheduled. */
+/** Where the task's plan stands right now; `null` when it is not scheduled. */
 export const slotState = (v: TaskView, now: Timestamp): ScheduleState | null =>
-  v.task.schedule === null ? null : scheduleState(v.task.schedule, now);
+  v.task.schedule === null ? null : scheduleState(v.task.schedule, now, localZone);
 
-export const byScheduleStart = (a: TaskView, b: TaskView): number =>
-  (a.task.schedule?.start ?? '').localeCompare(b.task.schedule?.start ?? '');
+export const byScheduleStart = (a: TaskView, b: TaskView): number => {
+  const at = (v: TaskView) => (v.task.schedule === null ? '' : scheduleStart(v.task.schedule, localZone));
+  return at(a).localeCompare(at(b));
+};
 
+/** A waiting task whose reminder has come: it asks whether it is still waiting. */
 export const reviewDue = (v: TaskView): boolean => v.status.kind === 'waiting' && v.status.reviewDue;
 
 /** Starred first, then oldest first: the order Nirvana uses for action lists. */
 export const byFocusThenAge = (a: TaskView, b: TaskView): number =>
   Number(b.task.focused) - Number(a.task.focused) || a.task.createdAt.localeCompare(b.task.createdAt);
-
-export const byNextReview = (a: TaskView, b: TaskView): number => {
-  const at = (v: TaskView) => (v.task.state.kind === 'waiting' ? v.task.state.nextReviewAt : '');
-  return at(a).localeCompare(at(b));
-};
 
 export const byCompletedDesc = (a: TaskView, b: TaskView): number => {
   const at = (v: TaskView) => (v.task.state.kind === 'done' ? v.task.state.completedAt : '');
@@ -92,7 +93,8 @@ export const reminderDue = (v: TaskView): boolean => v.status.kind === 'maybe' &
 
 /** Soonest reminder first, then tasks without one. */
 export const byReminder = (a: TaskView, b: TaskView): number => {
-  const at = (v: TaskView) => (v.task.state.kind === 'maybe' ? (v.task.state.remindAt ?? '9999') : '9999');
+  const at = ({ task: { state } }: TaskView) =>
+    (state.kind === 'maybe' || state.kind === 'waiting') && state.remindAt !== null ? instantOf(state.remindAt, localZone) : '9999';
   return at(a).localeCompare(at(b)) || a.task.createdAt.localeCompare(b.task.createdAt);
 };
 

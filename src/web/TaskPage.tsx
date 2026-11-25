@@ -1,7 +1,7 @@
-import { Archive, ArrowRightCircle, Bell, CalendarClock, CircleCheck, CircleQuestionMark, Clock3, Hourglass, Inbox, Lightbulb, Link2, Pencil, Plus, Star, Trash2 } from 'lucide-react';
+import { Archive, ArrowRightCircle, Bell, CalendarClock, CircleCheck, CircleEllipsis, CircleQuestionMark, Clock3, Hourglass, Inbox, Lightbulb, Link2, Pencil, Plus, Star, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { isActive, isFarOff, listColors, toTimestamp, type List, type ListId, type TaskId, type TaskViewName } from '../domain/index.ts';
-import { formatSlot, parseWhen } from './when.ts';
+import { DEFAULT_AGAIN, formatInterval, isActive, isFarOff, listColors, scheduleStart, type List, type ListId, type TaskId, type TaskViewName } from '../domain/index.ts';
+import { formatSchedule, parseMoment, parseWhen } from './when.ts';
 import type { TaskView } from '../service/index.ts';
 import { useActions, useToast } from './actions.tsx';
 import { dayHeading, plural } from './format.ts';
@@ -9,7 +9,6 @@ import {
   byArchivedDesc,
   byCompletedDesc,
   byFocusThenAge,
-  byNextReview,
   byReminder,
   byScheduleStart,
   doneWithinDay,
@@ -24,11 +23,10 @@ import {
 } from './model.ts';
 import { useClock, type Clock } from './clock.tsx';
 import { useListDrop } from './dragging.tsx';
-import { parseRemind } from './remind.ts';
-import { RemindInput } from './RemindField.tsx';
+import { AgainInput, parseAgain } from './AgainField.tsx';
+import { momentHint, NEEDS_TIME, NO_REMINDER, TimeInput } from './MomentField.tsx';
 import { NowCard, NothingNow } from './NowCard.tsx';
-import { DEFAULT_REVIEW_DAYS, TaskEditor, type EditorFocus } from './TaskEditor.tsx';
-import { ReviewEvery, type IntervalInput } from './ReviewEvery.tsx';
+import { DEFAULT_REMIND_TEXT, TaskEditor, type EditorFocus } from './TaskEditor.tsx';
 import { TaskRow } from './TaskRow.tsx';
 
 type SectionTone = 'plain' | 'now' | 'earlier' | 'today' | 'due' | 'offered';
@@ -43,9 +41,10 @@ type Section = {
 };
 
 export const viewMeta: Record<TaskViewName, { title: string; icon: ReactNode; blurb: string }> = {
-  focus: { title: 'Focus', icon: <Star size={20} className="icon-focus" fill="currentColor" />, blurb: 'What is happening now, the rest of today, check-ins that are due, and starred tasks.' },
+  focus: { title: 'Focus', icon: <Star size={20} className="icon-focus" fill="currentColor" />, blurb: 'What is happening now, the rest of today, waiting tasks to check on, and starred tasks.' },
   next: { title: 'Next', icon: <ArrowRightCircle size={20} className="icon-next" />, blurb: 'Everything you can do right now. Nothing here is waiting, blocked or more than a day away. Finished tasks stay for a day.' },
-  waiting: { title: 'Waiting', icon: <Hourglass size={20} className="icon-waiting" />, blurb: 'Out of your hands for now. Each one comes back for review on schedule.' },
+  later: { title: 'Later', icon: <CircleEllipsis size={20} className="icon-later" />, blurb: 'Things you will do, but not now. They stay here until you move them to Next.' },
+  waiting: { title: 'Waiting', icon: <Hourglass size={20} className="icon-waiting" />, blurb: 'Out of your hands for now. Each one asks whether you are still waiting.' },
   blocked: { title: 'Blocked', icon: <Link2 size={20} className="icon-blocked" />, blurb: 'Tasks that wait for other tasks. They move to Next when their blockers are done.' },
   scheduled: { title: 'Scheduled', icon: <CalendarClock size={20} className="icon-scheduled" />, blurb: 'Planned for a time more than a day away. Each one moves to Next 24 hours before it starts.' },
   maybe: { title: 'Maybe', icon: <Lightbulb size={20} className="icon-maybe" />, blurb: 'Things you may never do but want to keep in sight. Ones with a reminder come back to Next on that day.' },
@@ -56,7 +55,8 @@ export const viewMeta: Record<TaskViewName, { title: string; icon: ReactNode; bl
 const emptyCopy: Record<TaskViewName | 'list', { title: string; body: string }> = {
   focus: { title: 'Nothing in Focus', body: 'Schedule a task (add “@ 15:00” when you type it) or star one to pin it here.' },
   next: { title: 'Nothing to do next', body: 'Add a task above, or check what is waiting.' },
-  waiting: { title: 'Not waiting on anything', body: 'When a task depends on someone else, mark it Waiting so it comes back for review.' },
+  later: { title: 'Nothing put off', body: 'Add something above, or press Z on any task to move it here.' },
+  waiting: { title: 'Not waiting on anything', body: 'When a task depends on someone else, press W on it and it will ask you about it.' },
   blocked: { title: 'Nothing is blocked', body: 'Open a task and add a step under “Then” to start a sequence.' },
   scheduled: { title: 'Nothing planned further ahead', body: 'Press D on a task and type a day, like “fri 15:00”.' },
   maybe: { title: 'Nothing in Maybe', body: 'Add something above, or press M on any task you are no longer sure about.' },
@@ -74,7 +74,8 @@ const sectionsFor = (route: Exclude<Route, { kind: 'history' }>, model: Model, c
     return [
       { key: 'offered', title: 'From Maybe', tone: 'offered', tasks: maybe.filter(reminderDue).sort(byReminder) },
       { key: 'next', title: 'Next', tone: 'plain', tasks: of('next').sort(byFocusThenAge) },
-      { key: 'waiting', title: 'Waiting', tone: 'plain', tasks: of('waiting').sort(byNextReview) },
+      { key: 'later', title: 'Later', tone: 'plain', tasks: of('later').sort(byFocusThenAge) },
+      { key: 'waiting', title: 'Waiting', tone: 'plain', tasks: of('waiting').sort(byReminder) },
       { key: 'blocked', title: 'Blocked', tone: 'plain', tasks: of('blocked').sort(byFocusThenAge) },
       { key: 'scheduled', title: 'Scheduled', tone: 'plain', tasks: of('scheduled').sort(byScheduleStart) },
       { key: 'maybe', title: 'Maybe', tone: 'plain', tasks: maybe.filter((v) => !reminderDue(v)).sort(byReminder) },
@@ -87,25 +88,27 @@ const sectionsFor = (route: Exclude<Route, { kind: 'history' }>, model: Model, c
     case 'focus': {
       // Each task lands in the first section that claims it.
       const slot = (v: TaskView) => slotState(v, clock.view.now);
-      const scheduledToday = (v: TaskView) => v.task.schedule !== null && v.task.schedule.start < clock.view.horizon;
+      const scheduledToday = (v: TaskView) => v.task.schedule !== null && scheduleStart(v.task.schedule, clock.view.zone) < clock.view.horizon;
       const now = tasks.filter((v) => slot(v) === 'now');
       const earlier = tasks.filter((v) => slot(v) === 'over');
+      const anyTime = tasks.filter((v) => slot(v) === 'today');
       const today = tasks.filter((v) => slot(v) === 'upcoming' && scheduledToday(v));
-      const claimed = new Set([...now, ...earlier, ...today]);
+      const claimed = new Set([...now, ...earlier, ...anyTime, ...today]);
       const due = tasks.filter((v) => !claimed.has(v) && reviewDue(v));
       const starred = tasks.filter((v) => !claimed.has(v) && !reviewDue(v));
       return [
         { key: 'now', title: 'Now', tone: 'now', tasks: now.sort(byScheduleStart) },
         { key: 'earlier', title: 'Earlier', tone: 'earlier', tasks: earlier.sort(byScheduleStart) },
+        { key: 'anyTime', title: 'Today', tone: 'today', tasks: anyTime.sort(byFocusThenAge) },
         { key: 'today', title: 'Later today', tone: 'today', tasks: today.sort(byScheduleStart) },
-        { key: 'due', title: 'Due for review', tone: 'due', tasks: due.sort(byNextReview) },
+        { key: 'due', title: 'Still waiting?', tone: 'due', tasks: due.sort(byReminder) },
         { key: 'starred', title: 'Starred', tone: 'plain', tasks: starred.sort(byFocusThenAge) },
       ];
     }
     case 'waiting':
       return [
-        { key: 'due', title: 'Due for review', tone: 'due', tasks: tasks.filter(reviewDue).sort(byNextReview) },
-        { key: 'rest', title: 'Not due yet', tone: 'plain', tasks: tasks.filter((v) => !reviewDue(v)).sort(byNextReview) },
+        { key: 'due', title: 'Still waiting?', tone: 'due', tasks: tasks.filter(reviewDue).sort(byReminder) },
+        { key: 'rest', title: 'Not yet asking', tone: 'plain', tasks: tasks.filter((v) => !reviewDue(v)).sort(byReminder) },
       ];
     case 'next': {
       const offered = tasks.filter(reminderDue);
@@ -129,6 +132,7 @@ const sectionsFor = (route: Exclude<Route, { kind: 'history' }>, model: Model, c
       return [{ key: 'all', title: null, tone: 'plain', tasks: tasks.sort(byReminder) }];
     case 'archive':
       return [{ key: 'all', title: null, tone: 'plain', tasks: tasks.sort(byArchivedDesc) }];
+    case 'later':
     case 'blocked':
       return [{ key: 'all', title: null, tone: 'plain', tasks: tasks.sort(byFocusThenAge) }];
     case 'done': {
@@ -144,11 +148,11 @@ const sectionsFor = (route: Exclude<Route, { kind: 'history' }>, model: Model, c
 };
 
 export const QUICK_ADD_ID = 'quick-add-input';
-const REVIEW_INPUT_ID = 'quick-add-review';
 const REMIND_INPUT_ID = 'quick-add-remind';
+const AGAIN_INPUT_ID = 'quick-add-again';
 
 type QuickAddMode =
-  | { readonly kind: 'plain'; readonly placeholder: string; readonly listId: ListId | null; readonly focused: boolean }
+  | { readonly kind: 'plain'; readonly placeholder: string; readonly listId: ListId | null; readonly put: 'next' | 'focus' | 'later' }
   | { readonly kind: 'waiting' }
   | { readonly kind: 'maybe' };
 
@@ -166,48 +170,49 @@ const QuickAdd = ({ mode }: { mode: QuickAddMode }) => {
   // Maybe tasks have no time slot, so there “@” is just text.
   const typed = mode.kind === 'maybe' ? { title, when: null } : splitSchedule(title);
   const when = typed.when === null ? ({ kind: 'empty' } as const) : parseWhen(typed.when, clock.now);
-  const [remindText, setRemindText] = useState('');
-  const remind = parseRemind(remindText, clock.now);
-  const [waitingFor, setWaitingFor] = useState('');
-  const [review, setReview] = useState<IntervalInput>({ kind: 'valid', days: DEFAULT_REVIEW_DAYS });
-  const [lastValidDays, setLastValidDays] = useState(DEFAULT_REVIEW_DAYS);
+  const initialRemindText = mode.kind === 'waiting' ? DEFAULT_REMIND_TEXT : '';
+  const [remindText, setRemindText] = useState(initialRemindText);
+  const remind = parseMoment(remindText, clock.now);
+  const [againText, setAgainText] = useState(formatInterval(DEFAULT_AGAIN));
+  const again = parseAgain(againText);
   const input = useRef<HTMLInputElement>(null);
-  const waitingInput = useRef<HTMLInputElement>(null);
 
   const submit = () => {
     const t = typed.title.trim();
     if (t === '' || when.kind === 'invalid') return;
-    const schedule =
-      when.kind === 'valid' ? { schedule: { start: toTimestamp(when.start), minutes: when.minutes } } : {};
+    const schedule = when.kind === 'valid' ? { schedule: when.schedule } : {};
     if (mode.kind === 'waiting') {
-      if (waitingFor.trim() === '') {
-        waitingInput.current?.focus();
+      if (remind.kind !== 'valid') {
+        document.getElementById(REMIND_INPUT_ID)?.focus();
         return;
       }
-      if (review.kind === 'invalid') {
-        document.getElementById(REVIEW_INPUT_ID)?.focus();
+      if (again === null) {
+        document.getElementById(AGAIN_INPUT_ID)?.focus();
         return;
       }
-      actions.createTask.mutate({ title: t, waiting: { waitingFor: waitingFor.trim(), reviewEveryDays: review.days }, ...schedule });
-      setWaitingFor('');
+      actions.createTask.mutate({ title: t, waiting: { remindAt: remind.moment, again }, ...schedule });
+      setRemindText(initialRemindText);
+      setAgainText(formatInterval(DEFAULT_AGAIN));
     } else if (mode.kind === 'maybe') {
       if (remind.kind === 'invalid') {
         document.getElementById(REMIND_INPUT_ID)?.focus();
         return;
       }
-      actions.createTask.mutate({ title: t, maybe: { remindAt: remind.kind === 'valid' ? toTimestamp(remind.at) : null } });
-      setRemindText('');
+      actions.createTask.mutate({ title: t, maybe: { remindAt: remind.kind === 'valid' ? remind.moment : null } });
+      setRemindText(initialRemindText);
     } else {
       actions.createTask.mutate({
         title: t,
         ...(mode.listId === null ? {} : { listId: mode.listId }),
-        // On Focus, a scheduled task shows up by its time; only unscheduled ones need the star.
-        ...(mode.focused && when.kind !== 'valid' ? { focused: true } : {}),
+        // A scheduled task shows up by its time; only unscheduled ones need the star, or go to Later.
+        ...(when.kind === 'valid' || mode.put === 'next' ? {} : mode.put === 'focus' ? { focused: true } : { later: true }),
         ...schedule,
       });
-      // Focus and Next don't show it yet, so say where it went.
-      if (mode.listId === null && schedule.schedule !== undefined && isFarOff(schedule.schedule, clock.view.now)) {
-        toast('info', 'Added to Scheduled. It moves to Next a day before.');
+      // This page doesn't show it yet, so say where it went.
+      if (mode.listId === null && when.kind === 'valid') {
+        const far = isFarOff(when.schedule, clock.view.now, clock.view.zone);
+        if (far) toast('info', 'Added to Scheduled. It moves to Next a day before.');
+        else if (mode.put === 'later') toast('info', 'Added to Next, since it has a time.');
       }
     }
     setTitle('');
@@ -219,7 +224,7 @@ const QuickAdd = ({ mode }: { mode: QuickAddMode }) => {
   };
 
   return (
-    <div className="quick-add">
+    <div className={`quick-add${mode.kind === 'plain' ? '' : ' with-reminder'}`}>
       <Plus size={17} className="icon-next" />
       <input
         ref={input}
@@ -230,42 +235,35 @@ const QuickAdd = ({ mode }: { mode: QuickAddMode }) => {
         onChange={(e) => setTitle(e.target.value)}
         onKeyDown={onKey}
       />
-      {mode.kind === 'waiting' && (
-        <input
-          ref={waitingInput}
-          aria-label="Waiting for"
-          placeholder="Waiting for whom?"
-          value={waitingFor}
-          onChange={(e) => setWaitingFor(e.target.value)}
-          onKeyDown={onKey}
-        />
+      {mode.kind !== 'plain' && (
+        <span className="quick-add-part">
+          <Bell size={14} className={mode.kind === 'waiting' ? 'icon-waiting' : 'icon-maybe'} />
+          <label className="inline-text" htmlFor={REMIND_INPUT_ID}>Remind me</label>
+          <TimeInput
+            id={REMIND_INPUT_ID}
+            label="Remind me"
+            text={remindText}
+            hint={momentHint(remindText, clock.now, mode.kind === 'waiting' ? NEEDS_TIME : NO_REMINDER)}
+            onText={setRemindText}
+            focusNonce={0}
+            onKeyDown={onKey}
+          />
+        </span>
       )}
       {mode.kind === 'waiting' && (
-        <ReviewEvery
-          id={REVIEW_INPUT_ID}
-          days={lastValidDays}
-          commit="onEveryChange"
-          onChange={(input) => {
-            setReview(input);
-            if (input.kind === 'valid') setLastValidDays(input.days);
-          }}
-          onKeyDown={onKey}
-        />
-      )}
-      {mode.kind === 'maybe' && (
-        <>
-          <Bell size={14} className="icon-maybe" />
-          <RemindInput id={REMIND_INPUT_ID} text={remindText} onText={setRemindText} focusNonce={0} onKeyDown={onKey} />
-        </>
+        <span className="quick-add-part">
+          <label className="inline-text" htmlFor={AGAIN_INPUT_ID}>Then again</label>
+          <AgainInput id={AGAIN_INPUT_ID} text={againText} onText={setAgainText} onKeyDown={onKey} />
+        </span>
       )}
       {when.kind === 'valid' ? (
         <span className="when-preview">
-          <CalendarClock size={13} /> {formatSlot(when.start, when.minutes, clock.now)}
+          <CalendarClock size={13} /> {formatSchedule(when.schedule, clock.now)}
         </span>
       ) : when.kind === 'invalid' ? (
         <span className="when-preview is-invalid">{when.reason}</span>
       ) : (
-        mode.kind !== 'maybe' && <span className="hint"><kbd>N</kbd> new · <kbd>@</kbd> time · <kbd>?</kbd> shortcuts</span>
+        mode.kind === 'plain' && <span className="hint"><kbd>N</kbd> new · <kbd>@</kbd> time · <kbd>?</kbd> shortcuts</span>
       )}
     </div>
   );
@@ -402,6 +400,7 @@ export const TaskPage = ({
   onDoneThen,
   onReschedule,
   onClose,
+  onLeave,
   onOpenTask,
 }: {
   route: Exclude<Route, { kind: 'history' }>;
@@ -412,6 +411,7 @@ export const TaskPage = ({
   onDoneThen: (view: TaskView) => void;
   onReschedule: (id: TaskId) => void;
   onClose: () => void;
+  onLeave: (id: TaskId) => void;
   onOpenTask: (id: TaskId) => void;
 }) => {
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
@@ -434,16 +434,18 @@ export const TaskPage = ({
 
   const quickAdd: QuickAddMode | null =
     route.kind === 'list'
-      ? { kind: 'plain', placeholder: `Add to ${list?.name ?? 'list'}… (“@ 15:00” schedules it)`, listId: route.id, focused: false }
+      ? { kind: 'plain', placeholder: `Add to ${list?.name ?? 'list'}… (“@ fri 15:00” schedules it)`, listId: route.id, put: 'next' }
       : route.view === 'waiting'
         ? { kind: 'waiting' }
         : route.view === 'focus'
-          ? { kind: 'plain', placeholder: 'Add a task… (end with “@ 15:00” to schedule it, otherwise it gets a star)', listId: null, focused: true }
+          ? { kind: 'plain', placeholder: 'Add a task… (end with “@ 15:00” to schedule it, otherwise it gets a star)', listId: null, put: 'focus' }
           : route.view === 'maybe'
             ? { kind: 'maybe' }
             : route.view === 'next'
-              ? { kind: 'plain', placeholder: 'Add a task… (end with “@ 15:00” to schedule it)', listId: null, focused: false }
-              : null;
+              ? { kind: 'plain', placeholder: 'Add a task… (end with “@ fri 15:00” to schedule it)', listId: null, put: 'next' }
+              : route.view === 'later'
+                ? { kind: 'plain', placeholder: 'What will you do some other time?', listId: null, put: 'later' }
+                : null;
 
   const openCount = route.kind === 'list' ? model.views.filter((v) => v.task.listId === route.id && isActive(v.status)).length : 0;
   const total = sections.reduce((n, s) => n + s.tasks.length, 0);
@@ -484,7 +486,7 @@ export const TaskPage = ({
             });
           const renderTask = (v: TaskView) =>
             v.task.id === expanded?.id ? (
-              <TaskEditor key={v.task.id} view={v} model={model} focus={expanded.focus} onClose={onClose} onDoneThen={onDoneThen} onOpenTask={onOpenTask} />
+              <TaskEditor key={v.task.id} view={v} model={model} focus={expanded.focus} onClose={onClose} onLeave={() => onLeave(v.task.id)} onDoneThen={onDoneThen} onOpenTask={onOpenTask} />
             ) : section.tone === 'now' ? (
               <NowCard key={v.task.id} view={v} model={model} selected={v.task.id === selectedId} onOpen={() => onOpen(v.task.id)} onDoneThen={onDoneThen} />
             ) : (

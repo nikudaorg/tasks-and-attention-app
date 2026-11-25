@@ -9,6 +9,7 @@ import {
   entityDiffSchema,
   listSchema,
   taskSchema,
+  timeZoneSchema,
   toTimestamp,
   type Change,
   type ChangeSource,
@@ -17,6 +18,7 @@ import {
   type Snapshot,
   type Task,
   type TaskId,
+  type TimeZone,
 } from '../domain/index.ts';
 
 export type Draft = {
@@ -70,6 +72,10 @@ const migrate = (db: DatabaseSync): void => {
       summary TEXT NOT NULL,
       diffs   TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS settings (
+      key   TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
   `);
 };
 
@@ -90,6 +96,13 @@ const loadSnapshot = (db: DatabaseSync): Snapshot => {
   return { tasks, lists };
 };
 
+const settingRowSchema = z.object({ value: z.string() });
+
+const loadTimeZone = (db: DatabaseSync): TimeZone | null => {
+  const row = db.prepare("SELECT value FROM settings WHERE key = 'timeZone'").get();
+  return row === undefined ? null : timeZoneSchema.parse(settingRowSchema.parse(row).value);
+};
+
 /**
  * The only way to change data. Every committed transaction writes entities and
  * its history record atomically, so the history can never drift from the data.
@@ -101,12 +114,16 @@ export const createStore = (databasePath: string) => {
   migrate(db);
 
   let snapshot = loadSnapshot(db);
+  let timeZone = loadTimeZone(db);
 
   const upsertEntity = db.prepare(
     'INSERT INTO entities (kind, id, data) VALUES (?, ?, ?) ON CONFLICT (kind, id) DO UPDATE SET data = excluded.data',
   );
   const deleteEntity = db.prepare('DELETE FROM entities WHERE kind = ? AND id = ?');
   const insertChange = db.prepare('INSERT INTO changes (at, source, summary, diffs) VALUES (?, ?, ?, ?)');
+  const upsertTimeZone = db.prepare(
+    "INSERT INTO settings (key, value) VALUES ('timeZone', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+  );
   const selectChangesAfter = db.prepare('SELECT * FROM changes WHERE id > ? ORDER BY id ASC');
   const selectChangePage = db.prepare('SELECT * FROM changes WHERE id < ? ORDER BY id DESC LIMIT ?');
   const selectChange = db.prepare('SELECT * FROM changes WHERE id = ?');
@@ -149,6 +166,13 @@ export const createStore = (databasePath: string) => {
   return {
     snapshot: (): Snapshot => snapshot,
     transact,
+    /** Where the owner was last seen. `null`: not seen yet. A setting, not data, so it has no history. */
+    timeZone: (): TimeZone | null => timeZone,
+    setTimeZone: (zone: TimeZone): void => {
+      if (zone === timeZone) return;
+      upsertTimeZone.run(zone);
+      timeZone = zone;
+    },
     changesAfter,
     change: (id: number): Change | null => {
       const row = selectChange.get(id);

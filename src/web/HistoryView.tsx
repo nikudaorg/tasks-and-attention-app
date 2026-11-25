@@ -1,11 +1,11 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, History, RotateCcw } from 'lucide-react';
 import { Fragment, useState } from 'react';
-import type { Change, EntityDiff, List, Task } from '../domain/index.ts';
+import { describeInterval, type Change, type EntityDiff, type List, type Task } from '../domain/index.ts';
 import { useActions } from './actions.tsx';
 import { trpc } from './client.ts';
-import { dateTime, dayHeading, shortDate, timeOfDay } from './format.ts';
-import { formatSlot } from './when.ts';
+import { dateTime, dayHeading, timeOfDay } from './format.ts';
+import { formatMoment, formatSchedule } from './when.ts';
 import type { Model } from './model.ts';
 
 const sourceLabel = (source: Change['source']): { text: string; kind: Change['source']['kind'] } => {
@@ -25,14 +25,16 @@ const stateText = (task: Task): string => {
   switch (task.state.kind) {
     case 'open':
       return 'Open';
+    case 'later':
+      return 'Later';
     case 'done':
       return 'Done';
     case 'archived':
       return 'Archived';
     case 'maybe':
-      return task.state.remindAt === null ? 'Maybe' : `Maybe (reminder ${shortDate(task.state.remindAt)})`;
+      return task.state.remindAt === null ? 'Maybe' : `Maybe (reminder ${formatMoment(task.state.remindAt, new Date())})`;
     case 'waiting':
-      return `Waiting for ${task.state.waitingFor} (review every ${task.state.reviewEveryDays}d)`;
+      return `Waiting (asks ${describeInterval(task.state.again)})`;
   }
 };
 
@@ -44,11 +46,11 @@ const taskLines = (before: Task, after: Task, model: Model, listName: (id: Task[
   if (before.title !== after.title) lines.push({ what: 'Title', before: before.title, after: after.title });
   if (before.notes !== after.notes) lines.push({ what: 'Notes', before: before.notes || '(empty)', after: after.notes || '(empty)' });
   if (stateText(before) !== stateText(after)) lines.push({ what: 'State', before: stateText(before), after: stateText(after) });
-  else if (before.state.kind === 'waiting' && after.state.kind === 'waiting' && before.state.nextReviewAt !== after.state.nextReviewAt) {
-    lines.push({ what: 'Next review', before: dateTime(before.state.nextReviewAt), after: dateTime(after.state.nextReviewAt) });
+  else if (before.state.kind === 'waiting' && after.state.kind === 'waiting' && before.state.remindAt !== after.state.remindAt) {
+    lines.push({ what: 'Reminder', before: formatMoment(before.state.remindAt, new Date()), after: formatMoment(after.state.remindAt, new Date()) });
   }
   if (before.listId !== after.listId) lines.push({ what: 'List', before: listName(before.listId), after: listName(after.listId) });
-  const when = (t: Task) => (t.schedule === null ? 'Not scheduled' : formatSlot(new Date(t.schedule.start), t.schedule.minutes, new Date()));
+  const when = (t: Task) => (t.schedule === null ? 'Not scheduled' : formatSchedule(t.schedule, new Date()));
   if (when(before) !== when(after)) lines.push({ what: 'When', before: when(before), after: when(after) });
   if (before.focused !== after.focused) lines.push({ what: 'Focus', before: before.focused ? 'Starred' : 'Not starred', after: after.focused ? 'Starred' : 'Not starred' });
   const added = after.blockedBy.filter((id) => !before.blockedBy.includes(id));

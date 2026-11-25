@@ -1,15 +1,11 @@
 import { z } from 'zod';
+import { daySchema, intervalSchema, momentSchema, timestampSchema } from './time.ts';
 
 export const taskIdSchema = z.string().min(1).brand<'TaskId'>();
 export type TaskId = z.infer<typeof taskIdSchema>;
 
 export const listIdSchema = z.string().min(1).brand<'ListId'>();
 export type ListId = z.infer<typeof listIdSchema>;
-
-export const timestampSchema = z.iso.datetime().brand<'Timestamp'>();
-export type Timestamp = z.infer<typeof timestampSchema>;
-
-export const toTimestamp = (date: Date): Timestamp => date.toISOString() as Timestamp;
 
 export const listColors = ['blue', 'green', 'amber', 'red', 'violet', 'teal', 'pink', 'slate'] as const;
 export const listColorSchema = z.enum(listColors);
@@ -18,32 +14,35 @@ export type ListColor = z.infer<typeof listColorSchema>;
 export const TITLE_MAX = 500;
 export const titleSchema = z.string().trim().min(1).max(TITLE_MAX);
 export const notesSchema = z.string().max(20_000);
-export const reviewEveryDaysSchema = z.number().int().min(1).max(365);
-export const waitingForSchema = z.string().trim().min(1).max(500);
 
-export const taskStateSchema = z.discriminatedUnion('kind', [
+/** Waiting tasks used to be stored with whom they wait for, and an interval in whole days. */
+const formerWaitingSchema = z
+  .object({ kind: z.literal('waiting'), reviewEveryDays: z.number(), nextReviewAt: timestampSchema })
+  .transform((s) => ({ kind: s.kind, remindAt: s.nextReviewAt, again: { count: s.reviewEveryDays, unit: 'd' as const } }));
+
+const currentTaskStateSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('open') }),
-  z.object({
-    kind: z.literal('waiting'),
-    waitingFor: waitingForSchema,
-    reviewEveryDays: reviewEveryDaysSchema,
-    nextReviewAt: timestampSchema,
-  }),
+  /** Will be done, but not now. */
+  z.object({ kind: z.literal('later') }),
+  /** Asks about itself at `remindAt`, and then `again` after each time it is still waiting. */
+  z.object({ kind: z.literal('waiting'), remindAt: momentSchema, again: intervalSchema }),
   /** Not sure it will ever be done, but kept in sight. `remindAt: null`: no reminder. */
-  z.object({ kind: z.literal('maybe'), remindAt: timestampSchema.nullable() }),
+  z.object({ kind: z.literal('maybe'), remindAt: momentSchema.nullable() }),
   z.object({ kind: z.literal('done'), completedAt: timestampSchema }),
   /** Decided against for good. */
   z.object({ kind: z.literal('archived'), archivedAt: timestampSchema }),
 ]);
+
+export const taskStateSchema = z.union([formerWaitingSchema, currentTaskStateSchema]);
 export type TaskState = z.infer<typeof taskStateSchema>;
 
 export const scheduleMinutesSchema = z.number().int().min(5).max(24 * 60);
 
-/** A time slot the task is planned for. */
-export const scheduleSchema = z.object({
-  start: timestampSchema,
-  minutes: scheduleMinutesSchema,
-});
+/** What the task is planned for: a time slot, or a whole day. */
+export const scheduleSchema = z.union([
+  z.object({ start: timestampSchema, minutes: scheduleMinutesSchema }),
+  z.object({ start: daySchema }),
+]);
 export type Schedule = Readonly<z.infer<typeof scheduleSchema>>;
 
 export const taskSchema = z.object({

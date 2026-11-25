@@ -38,6 +38,7 @@ export const createAppRouter = (service: Service) =>
     completeThenAdd: t.procedure.input(completeThenAddInput).mutation(({ input }) => unwrap(toOutcome(service.completeThenAdd(ui, input)))),
     reopenTask: t.procedure.input(taskIdInput).mutation(({ input }) => unwrap(toOutcome(service.reopenTask(ui, input.id)))),
     setWaiting: t.procedure.input(setWaitingInput).mutation(({ input }) => unwrap(toOutcome(service.setWaiting(ui, input)))),
+    setLater: t.procedure.input(taskIdInput).mutation(({ input }) => unwrap(toOutcome(service.setLater(ui, input.id)))),
     setMaybe: t.procedure.input(setMaybeInput).mutation(({ input }) => unwrap(toOutcome(service.setMaybe(ui, input)))),
     archiveTask: t.procedure.input(taskIdInput).mutation(({ input }) => unwrap(toOutcome(service.archiveTask(ui, input.id)))),
     markReviewed: t.procedure.input(taskIdInput).mutation(({ input }) => unwrap(toOutcome(service.markReviewed(ui, input.id)))),

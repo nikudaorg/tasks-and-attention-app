@@ -1,15 +1,17 @@
 import { z } from 'zod';
 import {
+  DEFAULT_AGAIN,
+  daySchema,
+  intervalSchema,
   listColorSchema,
   listIdSchema,
   listSchema,
   notesSchema,
-  reviewEveryDaysSchema,
+  parseInterval,
   scheduleMinutesSchema,
   taskIdSchema,
   timestampSchema,
   titleSchema,
-  waitingForSchema,
 } from '../domain/index.ts';
 
 /** A moment as callers send it: any ISO time with an offset, stored as UTC. */
@@ -18,22 +20,37 @@ const instantInput = z.iso
   .transform((iso) => new Date(iso).toISOString())
   .pipe(timestampSchema);
 
+const momentInput = z.union([daySchema, instantInput]);
+const MOMENT_FORMS = 'A day ("2026-11-28", which means 8:00 that day for the owner) or an exact time, ISO 8601 with an offset.';
+
+const intervalText = z.string().transform((text, ctx) => {
+  const interval = parseInterval(text);
+  if (interval !== null) return interval;
+  ctx.addIssue({ code: 'custom', message: 'Not a length of time. Use e.g. "30min", "2h", "1d", "2w" or "1m" (months).' });
+  return z.NEVER;
+});
+/** Text, or an interval as it is stored (MCP parses its input before the operation does). */
+const intervalInput = z.union([intervalText, intervalSchema]);
+
 const scheduleInput = z
-  .object({
-    start: instantInput.describe('When the task starts, ISO 8601 with an offset, e.g. "2026-11-24T15:00:00+04:00".'),
-    minutes: scheduleMinutesSchema.describe('How long the slot lasts, in minutes (5 to 1440).'),
-  })
-  .describe('A time slot the task is planned for.');
+  .union([
+    z.object({
+      start: instantInput.describe('When the task starts, ISO 8601 with an offset, e.g. "2026-11-24T15:00:00+04:00".'),
+      minutes: scheduleMinutesSchema.describe('How long the slot lasts, in minutes (5 to 1440).'),
+    }),
+    z.strictObject({ start: daySchema.describe('A whole day, e.g. "2026-11-28". It has no length.') }),
+  ])
+  .describe('What the task is planned for: a time slot, or a whole day.');
 
 const maybeFields = {
-  remindAt: instantInput
-    .nullable()
-    .describe('When to offer this task in Next again, ISO 8601 with an offset. `null` for no reminder.'),
+  remindAt: momentInput.nullable().describe(`When to offer this task in Next again. ${MOMENT_FORMS} \`null\` for no reminder.`),
 };
 
 const waitingFields = {
-  waitingFor: waitingForSchema.describe('Who or what the task is waiting on, e.g. "Reply from Anna".'),
-  reviewEveryDays: reviewEveryDaysSchema.describe('How often to revisit this waiting task, in days.'),
+  remindAt: momentInput.describe(`When to first ask whether it is still waiting. ${MOMENT_FORMS}`),
+  again: intervalInput
+    .default(DEFAULT_AGAIN)
+    .describe('How long until it asks again, each time it is still waiting: "30min", "2h", "1d", "2w" or "1m" (months).'),
 };
 
 export const createTaskInput = z
@@ -43,13 +60,18 @@ export const createTaskInput = z
     listId: listIdSchema.optional().describe('Functional list to put the task in. Omit for no list.'),
     blockedBy: z.array(taskIdSchema).optional().describe('Ids of tasks that must be completed first.'),
     focused: z.boolean().optional().describe('Star the task so it shows in Focus.'),
-    waiting: z.object(waitingFields).optional().describe('Create the task already waiting on something.'),
+    later: z.boolean().optional().describe('Create the task in Later: to be done, but not now.'),
+    waiting: z.object(waitingFields).optional().describe('Create the task already waiting on something outside.'),
     maybe: z.object(maybeFields).optional().describe('Create the task in Maybe: undecided, but kept in sight.'),
-    schedule: scheduleInput.optional().describe('Plan the task for a time slot. Omit for unscheduled.'),
+    schedule: scheduleInput.optional().describe('Plan the task for a time slot or a day. Omit for unscheduled.'),
   })
   .refine(
     (t) => t.maybe === undefined || (t.waiting === undefined && t.schedule === undefined && t.focused !== true),
     'A maybe task cannot also be waiting, scheduled or starred.',
+  )
+  .refine(
+    (t) => t.later !== true || (t.waiting === undefined && t.maybe === undefined && t.schedule === undefined && t.focused !== true),
+    'A later task cannot also be waiting, maybe, scheduled or starred.',
   );
 export type CreateTaskInput = z.infer<typeof createTaskInput>;
 
@@ -60,7 +82,7 @@ export const updateTaskInput = z.object({
   listId: listIdSchema.nullable().optional().describe('`null` removes the task from its list.'),
   blockedBy: z.array(taskIdSchema).optional().describe('Replaces the full set of blockers.'),
   focused: z.boolean().optional(),
-  schedule: scheduleInput.nullable().optional().describe('A new time slot; `null` unschedules the task.'),
+  schedule: scheduleInput.nullable().optional().describe('A new time slot or day; `null` unschedules the task.'),
 });
 export type UpdateTaskInput = z.infer<typeof updateTaskInput>;
 

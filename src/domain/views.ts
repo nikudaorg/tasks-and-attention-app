@@ -1,8 +1,9 @@
 import { z } from 'zod';
-import { isActive, type TaskStatus } from './logic.ts';
-import type { Task, Timestamp } from './schema.ts';
+import { isActive, scheduleStart, type TaskStatus } from './logic.ts';
+import type { Task } from './schema.ts';
+import type { TimeZone, Timestamp } from './time.ts';
 
-export const taskViewNames = ['focus', 'next', 'waiting', 'blocked', 'scheduled', 'maybe', 'done', 'archive'] as const;
+export const taskViewNames = ['focus', 'next', 'later', 'waiting', 'blocked', 'scheduled', 'maybe', 'done', 'archive'] as const;
 export const taskViewNameSchema = z.enum(taskViewNames);
 export type TaskViewName = z.infer<typeof taskViewNameSchema>;
 
@@ -10,7 +11,7 @@ export type TaskViewName = z.infer<typeof taskViewNameSchema>;
  * The moment a view is computed for. `horizon` is where Focus stops looking ahead
  * for scheduled tasks: the end of the viewer's day in the UI, 24 hours ahead for agents.
  */
-export type ViewClock = { readonly now: Timestamp; readonly horizon: Timestamp };
+export type ViewClock = { readonly now: Timestamp; readonly horizon: Timestamp; readonly zone: TimeZone };
 
 /**
  * Which built-in view a task appears in. Focus holds what needs attention now:
@@ -24,7 +25,7 @@ export const inView = (view: TaskViewName, task: Task, status: TaskStatus, clock
       return (
         task.focused ||
         (status.kind === 'waiting' && status.reviewDue) ||
-        (task.schedule !== null && task.schedule.start < clock.horizon)
+        (task.schedule !== null && scheduleStart(task.schedule, clock.zone) < clock.horizon)
       );
     default:
       return homeView(status) === view;

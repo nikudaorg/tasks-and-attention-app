@@ -1,21 +1,31 @@
-import type { Change, EntityDiff, List, ListId, Schedule, Snapshot, Task, TaskId, Timestamp } from './schema.ts';
+import type { Change, EntityDiff, List, ListId, Schedule, Snapshot, Task, TaskId } from './schema.ts';
+import { endOfDay, instantOf, toTimestamp, type TimeZone, type Timestamp } from './time.ts';
 
-export type ScheduleState = 'upcoming' | 'now' | 'over';
+export type ScheduleState = 'upcoming' | 'now' | 'today' | 'over';
 
-export const scheduleEnd = (schedule: Schedule): Timestamp =>
-  new Date(new Date(schedule.start).getTime() + schedule.minutes * 60_000).toISOString() as Timestamp;
+export const scheduleStart = (schedule: Schedule, zone: TimeZone): Timestamp => instantOf(schedule.start, zone);
 
-/** Where `now` falls relative to the slot: before it, inside it, or after it. */
-export const scheduleState = (schedule: Schedule, now: Timestamp): ScheduleState =>
-  now < schedule.start ? 'upcoming' : now < scheduleEnd(schedule) ? 'now' : 'over';
+export const scheduleEnd = (schedule: Schedule, zone: TimeZone): Timestamp =>
+  'minutes' in schedule
+    ? toTimestamp(new Date(Date.parse(schedule.start) + schedule.minutes * 60_000))
+    : endOfDay(schedule.start, zone);
+
+/** Where `now` falls: before the plan starts, inside its slot (`now`) or its day (`today`), or after it. */
+export const scheduleState = (schedule: Schedule, now: Timestamp, zone: TimeZone): ScheduleState => {
+  if (now < scheduleStart(schedule, zone)) return 'upcoming';
+  if (now >= scheduleEnd(schedule, zone)) return 'over';
+  return 'minutes' in schedule ? 'now' : 'today';
+};
 
 const DAY_MS = 86_400_000;
 
-/** Whether the slot starts more than 24 hours from `now`, too far off to act on. */
-export const isFarOff = (schedule: Schedule, now: Timestamp): boolean => Date.parse(schedule.start) > Date.parse(now) + DAY_MS;
+/** Whether the plan starts more than 24 hours from `now`, too far off to act on. */
+export const isFarOff = (schedule: Schedule, now: Timestamp, zone: TimeZone): boolean =>
+  Date.parse(scheduleStart(schedule, zone)) > Date.parse(now) + DAY_MS;
 
 export type TaskStatus =
   | { readonly kind: 'next' }
+  | { readonly kind: 'later' }
   | { readonly kind: 'scheduled' }
   | { readonly kind: 'blocked'; readonly by: readonly TaskId[] }
   | { readonly kind: 'waiting'; readonly reviewDue: boolean }
@@ -25,28 +35,29 @@ export type TaskStatus =
 
 /** Whether the task is something to get done: not finished, not undecided, not given up. */
 export const isActive = (status: TaskStatus): boolean =>
-  status.kind === 'next' || status.kind === 'scheduled' || status.kind === 'blocked' || status.kind === 'waiting';
+  status.kind === 'next' || status.kind === 'later' || status.kind === 'scheduled' || status.kind === 'blocked' || status.kind === 'waiting';
 
 /** Whether nothing more will happen to the task. Settled tasks do not block others. */
 export const isSettled = (kind: TaskStatus['kind'] | Task['state']['kind']): boolean => kind === 'done' || kind === 'archived';
 
 /** Where a task stands right now. Blocked (by unsettled blockers) and scheduled (planned for a far-off time) are derived, never stored. */
-export const deriveStatus = (task: Task, tasks: Snapshot['tasks'], now: Timestamp): TaskStatus => {
+export const deriveStatus = (task: Task, tasks: Snapshot['tasks'], now: Timestamp, zone: TimeZone): TaskStatus => {
   switch (task.state.kind) {
     case 'done':
     case 'archived':
+    case 'later':
       return { kind: task.state.kind };
     case 'maybe':
-      return { kind: 'maybe', reminderDue: task.state.remindAt !== null && task.state.remindAt <= now };
+      return { kind: 'maybe', reminderDue: task.state.remindAt !== null && instantOf(task.state.remindAt, zone) <= now };
     case 'waiting':
-      return { kind: 'waiting', reviewDue: task.state.nextReviewAt <= now };
+      return { kind: 'waiting', reviewDue: instantOf(task.state.remindAt, zone) <= now };
     case 'open': {
       const by = task.blockedBy.filter((id) => {
         const blocker = tasks.get(id);
         return blocker === undefined || !isSettled(blocker.state.kind);
       });
       if (by.length > 0) return { kind: 'blocked', by };
-      return { kind: task.schedule !== null && isFarOff(task.schedule, now) ? 'scheduled' : 'next' };
+      return { kind: task.schedule !== null && isFarOff(task.schedule, now, zone) ? 'scheduled' : 'next' };
     }
   }
 };

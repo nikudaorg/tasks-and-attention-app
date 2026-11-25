@@ -1,21 +1,25 @@
 import { randomUUID } from 'node:crypto';
 import type { z } from 'zod';
 import {
+  after,
   deriveStatus,
   dependentsOf,
   diffSnapshots,
   isSettled,
   rewind,
+  systemTimeZone,
   toTimestamp,
   wouldCycle,
   type ChangeSource,
   type List,
   type ListId,
+  type Interval,
   type Snapshot,
   type Task,
   type TaskId,
   type TaskState,
   type TaskStatus,
+  type TimeZone,
   type Timestamp,
 } from '../domain/index.ts';
 import type { Draft, Step, Store } from '../store/index.ts';
@@ -39,9 +43,9 @@ export type TaskView = {
   readonly blocks: readonly TaskId[];
 };
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+const sameInterval = (a: Interval, b: Interval): boolean => a.count === b.count && a.unit === b.unit;
 
 const quote = (title: string): string => `“${title}”`;
 
@@ -86,14 +90,9 @@ const describeUpdate = (draft: Draft, input: UpdateTaskInput, next: Task): strin
 
 export const createService = (store: Store, clock: () => Date) => {
   const now = (): Timestamp => toTimestamp(clock());
-  const inDays = (days: number): Timestamp => toTimestamp(new Date(clock().getTime() + days * DAY_MS));
-
-  const waitingState = (waitingFor: string, reviewEveryDays: number): TaskState => ({
-    kind: 'waiting',
-    waitingFor,
-    reviewEveryDays,
-    nextReviewAt: inDays(reviewEveryDays),
-  });
+  /** The server's own zone stands in until the UI first says where the owner is. */
+  const timeZone = (): TimeZone => store.timeZone() ?? systemTimeZone();
+  const statusIn = (task: Task, tasks: Snapshot['tasks']): TaskStatus => deriveStatus(task, tasks, now(), timeZone());
 
   /** Replaces a task with an edited copy, stamping `updatedAt`. */
   const put = (draft: Draft, task: Task, changes: Partial<Omit<Task, 'id' | 'createdAt' | 'updatedAt'>>): Task => {
@@ -111,16 +110,17 @@ export const createService = (store: Store, clock: () => Date) => {
     const blockers = checkBlockers(draft, id, input.blockedBy ?? []);
     if (blockers.kind === 'abort') return blockers;
     const at = now();
+    const state: TaskState =
+      input.waiting !== undefined
+        ? { kind: 'waiting', ...input.waiting }
+        : input.maybe !== undefined
+          ? { kind: 'maybe', ...input.maybe }
+          : { kind: input.later === true ? 'later' : 'open' };
     const task: Task = {
       id,
       title: input.title,
       notes: input.notes ?? '',
-      state:
-        input.waiting !== undefined
-          ? waitingState(input.waiting.waitingFor, input.waiting.reviewEveryDays)
-          : input.maybe !== undefined
-            ? { kind: 'maybe', remindAt: input.maybe.remindAt }
-            : { kind: 'open' },
+      state,
       listId: input.listId ?? null,
       blockedBy: blockers.blockedBy,
       focused: input.focused ?? false,
@@ -156,14 +156,12 @@ export const createService = (store: Store, clock: () => Date) => {
       return commit(summary, { changed, summary });
     });
 
-  const views = (snapshot: Snapshot): readonly TaskView[] => {
-    const at = now();
-    return [...snapshot.tasks.values()].map((task) => ({
+  const views = (snapshot: Snapshot): readonly TaskView[] =>
+    [...snapshot.tasks.values()].map((task) => ({
       task,
-      status: deriveStatus(task, snapshot.tasks, at),
+      status: statusIn(task, snapshot.tasks),
       blocks: dependentsOf(task.id, snapshot.tasks),
     }));
-  };
 
   /** Creates an open task that is blocked by `after`, in the same list. */
   const insertAfter = (draft: Draft, after: Task, title: string) =>
@@ -185,6 +183,11 @@ export const createService = (store: Store, clock: () => Date) => {
       const view = views(store.snapshot()).find((v) => v.task.id === id);
       return view === undefined ? ({ kind: 'taskNotFound', id } as const) : ({ kind: 'found', view } as const);
     },
+
+    timeZone,
+
+    /** Days start by the owner's clock, so the UI reports the zone it runs in. */
+    seenInTimeZone: (zone: TimeZone): void => store.setTimeZone(zone),
 
     lists: (): readonly List[] => [...store.snapshot().lists.values()],
 
@@ -217,9 +220,9 @@ export const createService = (store: Store, clock: () => Date) => {
         }
         const blockers = input.blockedBy === undefined ? null : checkBlockers(draft, task.id, input.blockedBy);
         if (blockers !== null && blockers.kind === 'abort') return blockers;
-        // Starring or scheduling an undecided task is deciding to do it.
+        // Starring or scheduling a task that was put off is deciding to do it.
         const decided =
-          (task.state.kind === 'maybe' || task.state.kind === 'archived') &&
+          (task.state.kind === 'maybe' || task.state.kind === 'later' || task.state.kind === 'archived') &&
           (input.focused === true || (input.schedule !== undefined && input.schedule !== null));
         const next = put(draft, task, {
           ...(decided ? { state: { kind: 'open' } } : {}),
@@ -255,17 +258,29 @@ export const createService = (store: Store, clock: () => Date) => {
         const summary =
           task.state.kind === 'maybe'
             ? `Decided to do ${quote(task.title)}`
-            : task.state.kind === 'archived'
-              ? `Took ${quote(task.title)} out of the archive`
-              : `Reopened ${quote(task.title)}`;
+            : task.state.kind === 'later'
+              ? `Moved ${quote(task.title)} to Next`
+              : task.state.kind === 'archived'
+                ? `Took ${quote(task.title)} out of the archive`
+                : `Reopened ${quote(task.title)}`;
         return commit(summary, put(draft, task, { state: { kind: 'open' } }));
+      }),
+
+    /** Puts a task off without a date. Later tasks have no star and no time. */
+    setLater: (source: ChangeSource, id: TaskId) =>
+      editTask(source, id, (draft, task) => {
+        if (task.state.kind === 'later') return commit('', task);
+        return commit(
+          `Moved ${quote(task.title)} to Later`,
+          put(draft, task, { state: { kind: 'later' }, focused: false, schedule: null }),
+        );
       }),
 
     /** Puts a task in Maybe, or changes its reminder. Maybe tasks have no star and no time slot. */
     setMaybe: (source: ChangeSource, input: SetMaybeInput) =>
       editTask(source, input.id, (draft, task) => {
         if (task.state.kind === 'maybe' && task.state.remindAt === input.remindAt) return commit('', task);
-        const status = deriveStatus(task, draft.tasks, now());
+        const status = statusIn(task, draft.tasks);
         const summary =
           status.kind !== 'maybe'
             ? `Moved ${quote(task.title)} to Maybe`
@@ -285,19 +300,21 @@ export const createService = (store: Store, clock: () => Date) => {
         );
       }),
 
-    /** Marks a task as waiting on something, or edits what it waits on. The review clock restarts. */
-    setWaiting: (source: ChangeSource, input: SetWaitingInput) =>
-      editTask(source, input.id, (draft, task) => {
-        const next = put(draft, task, { state: waitingState(input.waitingFor, input.reviewEveryDays) });
-        return commit(`${quote(task.title)} is waiting for ${quote(input.waitingFor)}`, next);
+    /** Marks a task as waiting on something outside, or changes when it asks about itself. */
+    setWaiting: (source: ChangeSource, { id, remindAt, again }: SetWaitingInput) =>
+      editTask(source, id, (draft, task) => {
+        const { state } = task;
+        if (state.kind === 'waiting' && state.remindAt === remindAt && sameInterval(state.again, again)) return commit('', task);
+        const summary = state.kind === 'waiting' ? `Changed the reminder for ${quote(task.title)}` : `Marked ${quote(task.title)} as waiting`;
+        return commit(summary, put(draft, task, { state: { kind: 'waiting', remindAt, again } }));
       }),
 
-    /** Records that a waiting task was looked at; the next review moves one interval ahead. */
+    /** Records that a task is still waiting; it asks again one interval from now. */
     markReviewed: (source: ChangeSource, id: TaskId) =>
       editTask(source, id, (draft, task) => {
         if (task.state.kind !== 'waiting') return abort({ kind: 'notWaiting', id } as const);
-        const next = put(draft, task, { state: waitingState(task.state.waitingFor, task.state.reviewEveryDays) });
-        return commit(`Reviewed ${quote(task.title)}`, next);
+        const next = put(draft, task, { state: { ...task.state, remindAt: after(task.state.again, now(), timeZone()) } });
+        return commit(`${quote(task.title)} is still waiting`, next);
       }),
 
     /** Deletes a task and removes it from every other task's blockers. */

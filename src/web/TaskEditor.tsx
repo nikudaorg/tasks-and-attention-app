@@ -1,18 +1,31 @@
-import { Archive, Circle, CircleCheck, Hourglass, Lightbulb, Trash2, X } from 'lucide-react';
+import { Archive, Circle, CircleCheck, CircleEllipsis, Hourglass, Lightbulb, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { isSettled, type ListId, type TaskId } from '../domain/index.ts';
+import {
+  DEFAULT_AGAIN,
+  formatInterval,
+  intervalLength,
+  isSettled,
+  type Interval,
+  type ListId,
+  type Moment,
+  type TaskId,
+  type TaskState,
+} from '../domain/index.ts';
 import type { TaskView } from '../service/index.ts';
 import { useActions } from './actions.tsx';
+import { AgainField, AgainInput, parseAgain } from './AgainField.tsx';
+import { useClickOutside } from './clickOutside.ts';
+import { useClock } from './clock.tsx';
 import { dateTime, plural, relativeDay, shortDate } from './format.ts';
 import type { Model } from './model.ts';
 import { CheckButton, DoneThenButton, StarButton } from './TaskRow.tsx';
-import { intervalLength } from './interval.ts';
-import { ReviewEvery } from './ReviewEvery.tsx';
-import { ReminderField, RemindForm } from './RemindField.tsx';
+import { momentHint, MomentField, NEEDS_TIME, NO_REMINDER, RemindForm, TimeInput, usePendingSave, type PendingSave } from './MomentField.tsx';
 import { WhenField } from './WhenField.tsx';
 import { TaskPicker } from './TaskPicker.tsx';
+import { parseMoment } from './when.ts';
 
-export const DEFAULT_REVIEW_DAYS = 7;
+/** When a waiting task first asks, unless another time is typed. */
+export const DEFAULT_REMIND_TEXT = 'in 1d';
 
 /** What the editor should put the cursor on when it opens, e.g. after a keyboard shortcut. */
 export type EditorIntent = 'none' | 'title' | 'when' | 'waiting' | 'maybe' | 'blocker' | 'then' | 'list' | 'delete';
@@ -32,78 +45,100 @@ const useDraft = (value: string, save: (next: string) => void) => {
   return { draft, setDraft, commit, reset: () => setDraft(value) };
 };
 
-const WaitingFields = ({ view, onCancel, focusNonce }: { view: TaskView; onCancel: () => void; focusNonce: number }) => {
+/** Marks a task as waiting: when it first asks, and how long until it asks again. */
+const StartWaiting = ({
+  taskId,
+  focusNonce,
+  pending,
+  onCancel,
+}: {
+  taskId: TaskId;
+  focusNonce: number;
+  pending: PendingSave;
+  onCancel: () => void;
+}) => {
   const actions = useActions();
-  const current = view.task.state.kind === 'waiting' ? view.task.state : null;
-  const [waitingFor, setWaitingFor] = useState(current?.waitingFor ?? '');
-  const [days, setDays] = useState(current?.reviewEveryDays ?? DEFAULT_REVIEW_DAYS);
-  const [daysValid, setDaysValid] = useState(true);
-  const valid = waitingFor.trim() !== '' && daysValid;
-
-  const save = (reviewEveryDays: number = days) => {
-    const changed = current === null || current.waitingFor !== waitingFor.trim() || current.reviewEveryDays !== reviewEveryDays;
-    if (valid && changed) actions.setWaiting.mutate({ id: view.task.id, waitingFor: waitingFor.trim(), reviewEveryDays });
+  const { now } = useClock();
+  const [remindText, setRemindText] = useState(DEFAULT_REMIND_TEXT);
+  const [againText, setAgainText] = useState(formatInterval(DEFAULT_AGAIN));
+  const remind = parseMoment(remindText, now);
+  const again = parseAgain(againText);
+  const valid = remind.kind === 'valid' && again !== null;
+  const submit = () => {
+    if (valid) actions.setWaiting.mutate({ id: taskId, remindAt: remind.moment, again });
   };
-  const onKey = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') save();
+  usePendingSave(pending, submit);
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter') submit();
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      onCancel();
+    }
   };
+  return (
+    <div className="waiting-box">
+      <label className="field-label" htmlFor={`remind-${taskId}`}>Remind me</label>
+      <div className="field-value">
+        <TimeInput
+          id={`remind-${taskId}`}
+          label="Remind me"
+          text={remindText}
+          hint={momentHint(remindText, now, NEEDS_TIME)}
+          onText={setRemindText}
+          focusNonce={focusNonce}
+          onKeyDown={onKeyDown}
+        />
+      </div>
+      <label className="field-label" htmlFor={`again-${taskId}`}>Then again</label>
+      <div className="field-value">
+        <AgainInput id={`again-${taskId}`} text={againText} onText={setAgainText} onKeyDown={onKeyDown} />
+        <button type="button" className="primary-button" disabled={!valid} onClick={submit}>Start waiting</button>
+        <button type="button" className="link-button" onClick={onCancel}>Cancel</button>
+      </div>
+    </div>
+  );
+};
 
+/** The reminders of a task already waiting. Each field saves by itself. */
+const WaitingFields = ({
+  view,
+  state,
+  focusNonce,
+}: {
+  view: TaskView;
+  state: Extract<TaskState, { kind: 'waiting' }>;
+  focusNonce: number;
+}) => {
+  const actions = useActions();
+  const { id } = view.task;
+  const save = (next: { remindAt?: Moment; again?: Interval }) =>
+    actions.setWaiting.mutate({ id, remindAt: next.remindAt ?? state.remindAt, again: next.again ?? state.again });
   const due = view.status.kind === 'waiting' && view.status.reviewDue;
-  const waitingInput = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (focusNonce > 0) waitingInput.current?.select();
-  }, [focusNonce]);
-
   return (
     <div className={`waiting-box${due ? ' is-due' : ''}`}>
-      <label className="field-label" htmlFor={`wf-${view.task.id}`}>Waiting for</label>
+      <label className="field-label" htmlFor={`remind-${id}`}>Remind me</label>
       <div className="field-value">
-        <input
-          ref={waitingInput}
-          id={`wf-${view.task.id}`}
-          autoFocus={current === null}
-          className="text-input wide"
-          placeholder="Who or what? e.g. Reply from Anna"
-          value={waitingFor}
-          onChange={(e) => setWaitingFor(e.target.value)}
-          onKeyDown={onKey}
-          onBlur={current === null ? undefined : () => save()}
+        <MomentField
+          id={`remind-${id}`}
+          label="Remind me"
+          moment={state.remindAt}
+          whenEmpty={NEEDS_TIME}
+          focusNonce={focusNonce}
+          onSave={(remindAt) => remindAt !== null && save({ remindAt })}
         />
       </div>
-      <label className="field-label" htmlFor={`rd-${view.task.id}`}>Review</label>
+      <label className="field-label" htmlFor={`again-${id}`}>Then again</label>
       <div className="field-value">
-        <ReviewEvery
-          id={`rd-${view.task.id}`}
-          days={days}
-          commit={current === null ? 'onEveryChange' : 'onBlur'}
-          {...(current === null ? { onKeyDown: onKey } : {})}
-          onChange={(input) => {
-            setDaysValid(input.kind === 'valid');
-            if (input.kind === 'invalid') return;
-            setDays(input.days);
-            if (current !== null) save(input.days);
-          }}
-        />
-        {current === null ? (
-          <>
-            <button type="button" className="primary-button" disabled={!valid} onClick={() => save()}>
-              Start waiting
-            </button>
-            <button type="button" className="link-button" onClick={onCancel}>Cancel</button>
-          </>
-        ) : (
-          <span className="inline-text num">
-            next review {relativeDay(current.nextReviewAt)} ({shortDate(current.nextReviewAt)})
-          </span>
-        )}
+        <AgainField id={`again-${id}`} again={state.again} onSave={(again) => save({ again })} />
       </div>
-      {current !== null && (
+      {due && (
         <>
-          <span className="field-label">Check in</span>
+          <span className="field-label">Still waiting?</span>
           <div className="field-value">
-            <button type="button" className="mini-button amber" onClick={() => actions.markReviewed.mutate({ id: view.task.id })}>
-              Still waiting, ask again in {intervalLength(current.reviewEveryDays)}
+            <button type="button" className="mini-button amber" onClick={() => actions.markReviewed.mutate({ id })}>
+              Yes, ask again in {intervalLength(state.again)}
             </button>
+            <button type="button" className="mini-button" onClick={() => actions.reopenTask.mutate({ id })}>Not anymore</button>
           </div>
         </>
       )}
@@ -143,6 +178,7 @@ export const TaskEditor = ({
   model,
   focus,
   onClose,
+  onLeave,
   onDoneThen,
   onOpenTask,
 }: {
@@ -150,6 +186,8 @@ export const TaskEditor = ({
   model: Model;
   focus: EditorFocus;
   onClose: () => void;
+  /** Closed with the mouse. */
+  onLeave: () => void;
   onDoneThen: (view: TaskView) => void;
   onOpenTask: (id: TaskId) => void;
 }) => {
@@ -161,8 +199,9 @@ export const TaskEditor = ({
     else actions.updateTask.mutate({ id: task.id, title: t });
   });
   const notes = useDraft(task.notes, (n) => actions.updateTask.mutate({ id: task.id, notes: n }));
-  /** A state being entered that needs an answer first: who it waits for, or when to be reminded. */
+  /** A state being entered that asks for a reminder first. */
   const [entering, setEntering] = useState<'none' | 'waiting' | 'maybe'>('none');
+  const pending: PendingSave = useRef(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [nextStep, setNextStep] = useState('');
 
@@ -172,6 +211,13 @@ export const TaskEditor = ({
   useEffect(() => {
     card.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, []);
+
+  // Leaving saves everything: fields as they lose the focus, and a state being entered here.
+  const leave = () => {
+    pending.current?.();
+    onLeave();
+  };
+  useClickOutside(true, (target) => card.current?.contains(target) === true, leave);
 
   const titleInput = useRef<HTMLTextAreaElement>(null);
   const listSelect = useRef<HTMLSelectElement>(null);
@@ -223,6 +269,12 @@ export const TaskEditor = ({
 
   const setBlockers = (blockedBy: readonly TaskId[]) => actions.updateTask.mutate({ id: task.id, blockedBy: [...blockedBy] });
 
+  const addStep = () => {
+    if (nextStep.trim() === '') return;
+    actions.addNextStep.mutate({ afterId: task.id, title: nextStep.trim() });
+    setNextStep('');
+  };
+
   return (
     <li className="editor-item" data-task-id={task.id}>
       <div
@@ -231,8 +283,7 @@ export const TaskEditor = ({
         onKeyDown={(e) => {
           if (e.key === 'Escape') {
             e.preventDefault();
-            title.commit();
-            notes.commit();
+            if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
             onClose();
           }
         }}
@@ -258,7 +309,7 @@ export const TaskEditor = ({
               }}
             />
           </span>
-          <button type="button" className="icon-button" aria-label="Close" title="Close (Esc)" onClick={onClose}>
+          <button type="button" className="icon-button" aria-label="Close" title="Close (Esc)" onClick={leave}>
             <X size={16} />
           </button>
         </div>
@@ -286,7 +337,24 @@ export const TaskEditor = ({
               >
                 <Circle size={13} className="icon-next" /> Open
               </button>
-              <button type="button" aria-pressed={stateChoice === 'waiting'} onClick={() => setEntering('waiting')}>
+              <button
+                type="button"
+                aria-pressed={stateChoice === 'later'}
+                onClick={() => {
+                  setEntering('none');
+                  if (task.state.kind !== 'later') actions.setLater.mutate({ id: task.id });
+                }}
+              >
+                <CircleEllipsis size={13} className="icon-later" /> Later
+              </button>
+              <button
+                type="button"
+                aria-pressed={stateChoice === 'waiting'}
+                onClick={() => {
+                  setEntering('waiting');
+                  setWaitingNonce((n) => n + 1);
+                }}
+              >
                 <Hourglass size={13} className="icon-waiting" /> Waiting
               </button>
               <button
@@ -329,9 +397,12 @@ export const TaskEditor = ({
             <WhenField id={`when-${task.id}`} view={view} focusNonce={whenNonce} />
           </div>
 
-          {stateChoice === 'waiting' && (
-            <WaitingFields key={task.state.kind} view={view} focusNonce={waitingNonce} onCancel={() => setEntering('none')} />
-          )}
+          {stateChoice === 'waiting' &&
+            (task.state.kind === 'waiting' ? (
+              <WaitingFields view={view} state={task.state} focusNonce={waitingNonce} />
+            ) : (
+              <StartWaiting taskId={task.id} focusNonce={waitingNonce} pending={pending} onCancel={() => setEntering('none')} />
+            ))}
 
           {stateChoice === 'maybe' && (
             <div className="maybe-box">
@@ -339,7 +410,14 @@ export const TaskEditor = ({
                 <>
                   <label className="field-label" htmlFor={`remind-${task.id}`}>Remind me</label>
                   <div className="field-value">
-                    <ReminderField taskId={task.id} remindAt={task.state.remindAt} focusNonce={maybeNonce} />
+                    <MomentField
+                      id={`remind-${task.id}`}
+                      label="Remind me"
+                      moment={task.state.remindAt}
+                      whenEmpty={NO_REMINDER}
+                      focusNonce={maybeNonce}
+                      onSave={(remindAt) => actions.setMaybe.mutate({ id: task.id, remindAt })}
+                    />
                   </div>
                 </>
               ) : (
@@ -347,6 +425,7 @@ export const TaskEditor = ({
                   taskId={task.id}
                   submitLabel={offered ? 'Back to Maybe' : 'Move to Maybe'}
                   focusNonce={maybeNonce}
+                  pending={entering === 'maybe' ? pending : null}
                   onSubmitted={() => {}}
                   onCancel={() => setEntering('none')}
                 />
@@ -412,11 +491,9 @@ export const TaskEditor = ({
               placeholder="Add a next step that waits for this task…"
               value={nextStep}
               onChange={(e) => setNextStep(e.target.value)}
+              onBlur={addStep}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && nextStep.trim() !== '') {
-                  actions.addNextStep.mutate({ afterId: task.id, title: nextStep.trim() });
-                  setNextStep('');
-                }
+                if (e.key === 'Enter') addStep();
               }}
             />
           </div>

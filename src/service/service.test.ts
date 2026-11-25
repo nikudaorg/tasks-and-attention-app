@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { inView, scheduleState, taskSchema, taskViewNames, type TaskId, type Timestamp } from '../domain/index.ts';
+import { inView, scheduleState, taskSchema, taskViewNames, type Moment, type TaskId, type TimeZone, type Timestamp } from '../domain/index.ts';
 import { createStore } from '../store/index.ts';
-import { createTaskInput } from './inputs.ts';
+import { createTaskInput, setWaitingInput } from './inputs.ts';
 import { createService } from './service.ts';
 
 const ui = { kind: 'ui' } as const;
+const utc = 'UTC' as TimeZone;
 
 const setup = () => {
   let now = new Date('2026-01-01T09:00:00.000Z');
   const service = createService(createStore(':memory:'), () => now);
+  service.seenInTimeZone(utc);
   const advanceDays = (days: number) => {
     now = new Date(now.getTime() + days * 86_400_000);
   };
@@ -48,15 +50,71 @@ test('dependency cycles and self-blocking are rejected', () => {
   assert.deepEqual(self, { kind: 'failed', error: { kind: 'cannotBlockItself', id: a.id } });
 });
 
-test('waiting tasks come due for review and reviewing pushes the date forward', () => {
+test('a waiting task asks at its reminder, and again one interval after each time it is still waiting', () => {
   const { service, advanceDays } = setup();
-  const task = created(service.createTask(ui, { title: 'Invoice', waiting: { waitingFor: 'Accountant', reviewEveryDays: 3 } }));
+  const input = createTaskInput.parse({ title: 'Invoice', waiting: { remindAt: '2026-01-04' } });
+  const task = created(service.createTask(ui, input));
+  const state = () => service.tasks().find((v) => v.task.id === task.id)?.task.state;
 
+  assert.deepEqual(state(), { kind: 'waiting', remindAt: '2026-01-04', again: { count: 1, unit: 'd' } });
   assert.deepEqual(statusOf(service, task.id), { kind: 'waiting', reviewDue: false });
-  advanceDays(3);
+  advanceDays(2.9); // 4 January, 6:36
+  assert.deepEqual(statusOf(service, task.id), { kind: 'waiting', reviewDue: false });
+  advanceDays(0.1); // 9:00
   assert.deepEqual(statusOf(service, task.id), { kind: 'waiting', reviewDue: true });
   service.markReviewed(ui, task.id);
+  assert.deepEqual(state(), { kind: 'waiting', remindAt: '2026-01-05', again: { count: 1, unit: 'd' } });
   assert.deepEqual(statusOf(service, task.id), { kind: 'waiting', reviewDue: false });
+
+  service.setWaiting(ui, setWaitingInput.parse({ id: task.id, remindAt: '2026-01-04T12:00:00+02:00', again: '2h' }));
+  advanceDays(0.05); // 10:12, past 10:00 UTC
+  assert.deepEqual(statusOf(service, task.id), { kind: 'waiting', reviewDue: true });
+  service.markReviewed(ui, task.id);
+  assert.deepEqual(state(), { kind: 'waiting', remindAt: '2026-01-04T12:12:00.000Z', again: { count: 2, unit: 'h' } });
+  assert.equal(service.setWaiting(ui, setWaitingInput.parse({ id: task.id, remindAt: '2026-01-04T12:12:00Z', again: '120min' })).kind, 'committed');
+});
+
+test('a day starts by the clock of the zone the owner was last seen in', () => {
+  const { service } = setup(); // 9:00 UTC
+  const task = created(service.createTask(ui, { title: 'Call', schedule: { start: '2026-01-01' as never } }));
+  const maybe = created(service.createTask(ui, { title: 'Cello', maybe: { remindAt: '2026-01-01' as Moment } }));
+  assert.deepEqual(statusOf(service, maybe.id), { kind: 'maybe', reminderDue: true });
+  service.seenInTimeZone('America/New_York' as TimeZone);
+  assert.deepEqual(statusOf(service, maybe.id), { kind: 'maybe', reminderDue: false });
+  assert.deepEqual(statusOf(service, task.id), { kind: 'next' });
+});
+
+test('a whole day is upcoming until 8:00, then today, then over', () => {
+  const day = { start: '2026-01-02' as never };
+  const at = (t: string) => scheduleState(day, t as Timestamp, utc);
+  assert.equal(at('2026-01-02T07:59:00.000Z'), 'upcoming');
+  assert.equal(at('2026-01-02T08:00:00.000Z'), 'today');
+  assert.equal(at('2026-01-02T23:59:00.000Z'), 'today');
+  assert.equal(at('2026-01-03T00:00:00.000Z'), 'over');
+});
+
+test('waiting tasks stored with whom they wait for read as reminders', () => {
+  const former = { id: 'a', title: 'Old', notes: '', listId: null, blockedBy: [], focused: false, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+    state: { kind: 'waiting', waitingFor: 'Anna', reviewEveryDays: 7, nextReviewAt: '2026-01-08T00:00:00.000Z' } };
+  const { state } = taskSchema.parse(former);
+  assert.deepEqual(state, { kind: 'waiting', remindAt: '2026-01-08T00:00:00.000Z', again: { count: 7, unit: 'd' } });
+  assert.deepEqual(taskSchema.parse({ ...former, state }).state, state);
+});
+
+test('a later task waits in Later until it is moved, starred or scheduled', () => {
+  const { service, advanceDays } = setup();
+  const task = created(service.createTask(ui, { title: 'Paint the fence', focused: true }));
+  service.setLater(ui, task.id);
+  assert.deepEqual(statusOf(service, task.id), { kind: 'later' });
+  advanceDays(400);
+  assert.deepEqual(viewsOf(service, task.id, '2027-02-05T09:00:00.000Z'), ['later']);
+  service.updateTask(ui, { id: task.id, focused: true });
+  assert.deepEqual(statusOf(service, task.id), { kind: 'next' });
+  service.setLater(ui, task.id);
+  service.reopenTask(ui, task.id);
+  assert.deepEqual(statusOf(service, task.id), { kind: 'next' });
+  assert.equal(createTaskInput.safeParse({ title: 'x', later: true, focused: true }).success, false);
+  assert.equal(createTaskInput.safeParse({ title: 'x', schedule: { start: '2026-01-05', minutes: 30 } }).success, false);
 });
 
 test('deleting a task unblocks its dependents', () => {
@@ -132,13 +190,13 @@ test('scheduled tasks know whether their slot is upcoming, running or over, and 
   };
   const s = view().task.schedule;
   assert.ok(s !== null);
-  assert.equal(scheduleState(s, '2026-01-01T11:59:00.000Z' as Timestamp), 'upcoming');
-  assert.equal(scheduleState(s, '2026-01-01T12:10:00.000Z' as Timestamp), 'now');
-  assert.equal(scheduleState(s, '2026-01-01T12:30:00.000Z' as Timestamp), 'over');
+  assert.equal(scheduleState(s, '2026-01-01T11:59:00.000Z' as Timestamp, utc), 'upcoming');
+  assert.equal(scheduleState(s, '2026-01-01T12:10:00.000Z' as Timestamp, utc), 'now');
+  assert.equal(scheduleState(s, '2026-01-01T12:30:00.000Z' as Timestamp, utc), 'over');
 
-  const clock = { now: '2026-01-01T09:00:00.000Z' as Timestamp, horizon: '2026-01-01T23:59:59.000Z' as Timestamp };
+  const clock = { now: '2026-01-01T09:00:00.000Z' as Timestamp, horizon: '2026-01-01T23:59:59.000Z' as Timestamp, zone: utc };
   assert.equal(inView('focus', view().task, view().status, clock), true);
-  const yesterday = { now: '2025-12-31T09:00:00.000Z' as Timestamp, horizon: '2025-12-31T23:59:59.000Z' as Timestamp };
+  const yesterday = { now: '2025-12-31T09:00:00.000Z' as Timestamp, horizon: '2025-12-31T23:59:59.000Z' as Timestamp, zone: utc };
   assert.equal(inView('focus', view().task, view().status, yesterday), false);
 
   service.updateTask(ui, { id: task.id, schedule: null });
@@ -176,7 +234,7 @@ test('tasks stored before scheduling existed read as unscheduled', () => {
 const viewsOf = (service: ReturnType<typeof setup>['service'], id: TaskId, now: string) => {
   const found = service.task(id);
   if (found.kind !== 'found') throw new Error('task not found');
-  const clock = { now: now as Timestamp, horizon: now as Timestamp };
+  const clock = { now: now as Timestamp, horizon: now as Timestamp, zone: utc };
   return taskViewNames.filter((view) => inView(view, found.view.task, found.view.status, clock));
 };
 
@@ -229,13 +287,13 @@ test('a task cannot be created in Maybe and planned at the same time', () => {
   const maybe = { remindAt: null };
   assert.equal(createTaskInput.safeParse({ title: 'A', maybe }).success, true);
   assert.equal(createTaskInput.safeParse({ title: 'A', maybe, focused: true }).success, false);
-  assert.equal(createTaskInput.safeParse({ title: 'A', maybe, waiting: { waitingFor: 'B', reviewEveryDays: 1 } }).success, false);
+  assert.equal(createTaskInput.safeParse({ title: 'A', maybe, waiting: { remindAt: '2026-01-04' } }).success, false);
 });
 
 test('completing a task can add the next one, ready to do, as one undoable change', () => {
   const { service } = setup();
   const list = created(service.createList(ui, { name: 'Calls', color: 'blue' }) as never) as unknown as { id: never };
-  const a = created(service.createTask(ui, { title: 'Call', listId: list.id, waiting: { waitingFor: 'Anna', reviewEveryDays: 2 } }));
+  const a = created(service.createTask(ui, { title: 'Call', listId: list.id, waiting: { remindAt: '2026-01-04' as Moment, again: { count: 2, unit: 'd' } } }));
   const b = created(service.completeThenAdd(ui, { id: a.id, title: 'Send the summary' }));
 
   assert.deepEqual(statusOf(service, a.id), { kind: 'done' });

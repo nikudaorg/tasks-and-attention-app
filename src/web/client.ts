@@ -3,6 +3,7 @@ import { createTRPCClient, httpBatchLink, TRPCClientError } from '@trpc/client';
 import { createTRPCOptionsProxy } from '@trpc/tanstack-react-query';
 import type { AppRouter } from '../api/index.ts';
 import { createSession } from './session.ts';
+import { localZone } from './zone.ts';
 
 /** The server rejects the token before tRPC sees the request, so only the raw response tells. */
 export const isUnauthorized = (error: unknown): boolean => {
@@ -27,7 +28,7 @@ export const session = createSession({
 window.addEventListener('storage', session.storageChanged);
 
 const client = createTRPCClient<AppRouter>({
-  links: [httpBatchLink({ url: trpcUrl, fetch: (input, init) => session.fetch(input, init as RequestInit) })],
+  links: [httpBatchLink({ url: trpcUrl, headers: { 'x-time-zone': localZone }, fetch: (input, init) => session.fetch(input, init as RequestInit) })],
 });
 
 export const trpc = createTRPCOptionsProxy<AppRouter>({ client, queryClient });

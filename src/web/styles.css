@@ -108,6 +108,7 @@ input, textarea { caret-color: var(--blue); }
 .badge.focus { background: var(--gold); color: #3a2a00; }
 .icon-focus { color: var(--gold); }
 .icon-next { color: var(--blue); }
+.icon-later { color: var(--ink-2); }
 .icon-waiting { color: var(--amber-fill); }
 .icon-blocked { color: var(--violet); }
 .icon-scheduled { color: var(--blue-strong); }
@@ -143,6 +144,11 @@ input, textarea { caret-color: var(--blue); }
 .quick-add:focus-within { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-tint); }
 .quick-add input { flex: 1; border: 0; outline: 0; background: transparent; font-size: 14.5px; }
 .quick-add input::placeholder { color: var(--ink-3); }
+.quick-add.with-reminder { flex-wrap: wrap; height: auto; padding-block: 9px; gap: 8px 10px; }
+.quick-add.with-reminder > input { flex: 1 1 calc(100% - 40px); min-width: 0; }
+.quick-add.with-reminder > .quick-add-part { margin-left: 2px; }
+.quick-add.with-reminder > .quick-add-part + .quick-add-part { margin-left: 14px; }
+.quick-add-part { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .quick-add .hint { font-size: 12px; color: var(--ink-4); }
 kbd {
   font-family: var(--font); font-size: 11px; padding: 1px 5px; border-radius: 4px;
@@ -436,6 +442,10 @@ kbd {
   .quick-add .hint { display: none; }
   .quick-add { flex-wrap: wrap; height: auto; min-height: 42px; padding-block: 8px; gap: 6px 10px; }
   .quick-add > input { flex: 1 1 70%; min-width: 0; }
+  .quick-add.with-reminder > .quick-add-part + .quick-add-part { margin-left: 2px; }
+  .quick-add-part { align-items: flex-start; }
+  .quick-add-part > .inline-text { padding-top: 5px; }
+  .quick-add-part > svg { flex-shrink: 0; margin-top: 8px; }
   .scrim { position: fixed; inset: 0; z-index: 25; background: rgb(0 0 0 / 0.6); }
   .menu-toggle { display: inline-grid; }
   .main-inner { padding: 18px 14px 80px; }
@@ -480,12 +490,12 @@ kbd {
 .help-foot { margin: 14px 0 0; color: var(--ink-3); font-size: 12.5px; }
 .sidebar-foot kbd { margin-left: auto; }
 
-.review-every { display: inline-flex; align-items: center; gap: 7px; flex-shrink: 0; }
+.again-input { display: inline-flex; align-items: center; gap: 7px; flex-shrink: 0; }
 .text-input.interval { width: 52px; text-align: center; padding: 0 6px; }
 .text-input.interval[aria-invalid='true'] { border-color: var(--red); box-shadow: 0 0 0 3px var(--red-tint); }
-.interval-hint { font-size: 12.5px; color: var(--ink-3); white-space: nowrap; min-width: 84px; }
-.interval-hint.is-invalid { color: var(--red); }
-.quick-add .text-input.interval { background: var(--surface-2); }
+.time-hint { font-size: 12.5px; color: var(--ink-3); }
+.time-hint.is-invalid { color: var(--red); }
+.quick-add .text-input.interval { flex: none; background: var(--surface-2); font-size: 13.5px; }
 
 /* ---------- now / schedule ---------- */
 
@@ -548,8 +558,6 @@ kbd {
 .badge.now .live-dot { background: #04111f; box-shadow: none; animation: none; }
 
 .when-field { display: flex; align-items: center; gap: 6px; flex: 1; flex-wrap: wrap; }
-.when-input { flex: 1; min-width: 200px; max-width: 300px; }
-.when-input[aria-invalid='true'] { border-color: var(--red); box-shadow: 0 0 0 3px var(--red-tint); }
 .when-preview {
   display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0;
   font-size: 12.5px; font-weight: 600; color: var(--blue-strong); white-space: nowrap;
@@ -615,12 +623,13 @@ kbd {
 .maybe-box .field-label { color: var(--teal-strong); }
 .maybe-box .remind-form { grid-column: 1 / -1; }
 .remind-form { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding-block: 2px; }
-.remind-input { display: inline-flex; align-items: center; gap: 7px; }
-.remind-input .text-input { width: 128px; }
-.remind-input .text-input[aria-invalid='true'] { border-color: var(--red); box-shadow: 0 0 0 3px var(--red-tint); }
-.quick-add .remind-input .text-input { flex: none; background: var(--surface-2); border: 1px solid transparent; font-size: 13.5px; }
+.time-input { display: inline-flex; align-items: center; gap: 7px; }
+.time-input .text-input { width: 190px; }
+.time-input .text-input[aria-invalid='true'] { border-color: var(--red); box-shadow: 0 0 0 3px var(--red-tint); }
+.quick-add .time-input .text-input { flex: none; background: var(--surface-2); border: 1px solid transparent; font-size: 13.5px; }
 @media (max-width: 760px) {
   .maybe-box { grid-template-columns: 1fr; gap: 4px 0; }
+  .time-input { flex-wrap: wrap; }
   .sublist > .rows { margin-left: 10px; }
   .section-note { display: none; }
 }

@@ -23,17 +23,17 @@ import {
 import { toOutcome, type Outcome } from './results.ts';
 
 /** Agents have no local day, so Focus looks 24 hours ahead for them. */
-const agentClock = (): ViewClock => {
+const agentClock = (service: Service): ViewClock => {
   const now = new Date();
-  return { now: toTimestamp(now), horizon: toTimestamp(new Date(now.getTime() + 24 * 60 * 60 * 1000)) };
+  return { now: toTimestamp(now), horizon: toTimestamp(new Date(now.getTime() + 24 * 60 * 60 * 1000)), zone: service.timeZone() };
 };
 
 /** The task as agents see it: one flat object with its derived status. */
-const agentTask = (view: TaskView) => ({
+const agentTask = (service: Service, view: TaskView) => ({
   ...view.task,
   status: view.status,
   blocks: view.blocks,
-  scheduleState: view.task.schedule === null ? null : scheduleState(view.task.schedule, toTimestamp(new Date())),
+  scheduleState: view.task.schedule === null ? null : scheduleState(view.task.schedule, toTimestamp(new Date()), service.timeZone()),
 });
 
 type AgentOperation<S extends z.ZodObject> = {
@@ -51,7 +51,7 @@ const ok = <V>(value: V) => ({ kind: 'ok', value }) as const;
 const taskOutcome = (service: Service, outcome: Outcome<Task>): Outcome<unknown> => {
   if (outcome.kind === 'error') return outcome;
   const found = service.task(outcome.value.id);
-  return found.kind === 'found' ? ok(agentTask(found.view)) : ok(outcome.value);
+  return found.kind === 'found' ? ok(agentTask(service, found.view)) : ok(outcome.value);
 };
 
 /**
@@ -61,21 +61,21 @@ const taskOutcome = (service: Service, outcome: Outcome<Task>): Outcome<unknown>
 export const agentOperations = {
   list_tasks: operation({
     description:
-      'List tasks. `view` narrows to one built-in view: focus (starred, plus waiting tasks due for review), ' +
-      'next (open, not blocked and not scheduled more than 24 hours ahead, plus maybe tasks whose reminder is due), waiting, blocked (open with unfinished blockers), ' +
+      'List tasks. `view` narrows to one built-in view: focus (starred, plus waiting tasks whose reminder is due), ' +
+      'next (open, not blocked and not scheduled more than 24 hours ahead, plus maybe tasks whose reminder is due), later (to be done, but not now), waiting, blocked (open with unfinished blockers), ' +
       'scheduled (open, not blocked, and its slot starts more than 24 hours from now), ' +
       'maybe (undecided, kept in sight), done, archive (decided against for good). Omit `view` for all tasks. ' +
       'Focus also includes unfinished tasks scheduled to start within the next 24 hours, or earlier and not done yet. ' +
-      'Each task has `scheduleState`: upcoming, now (its slot is running) or over, or null when unscheduled.',
+      'Each task has `scheduleState`: upcoming, now (its slot is running), today (planned for the whole day) or over, or null when unscheduled.',
     input: z.object({ view: taskViewNameSchema.optional(), listId: listIdSchema.optional() }),
     readOnly: true,
     run: (service, _source, input) =>
       ok(
         service
           .tasks()
-          .filter((v) => input.view === undefined || inView(input.view, v.task, v.status, agentClock()))
+          .filter((v) => input.view === undefined || inView(input.view, v.task, v.status, agentClock(service)))
           .filter((v) => input.listId === undefined || v.task.listId === input.listId)
-          .map(agentTask),
+          .map((v) => agentTask(service, v)),
       ),
   }),
   get_task: operation({
@@ -85,19 +85,19 @@ export const agentOperations = {
     run: (service, _source, input) => {
       const found = service.task(input.id);
       return found.kind === 'found'
-        ? ok(agentTask(found.view))
+        ? ok(agentTask(service, found.view))
         : { kind: 'error', notFound: true, message: `Task ${input.id} does not exist.` };
     },
   }),
   create_task: operation({
-    description: 'Create a task. It can start in a list, blocked by other tasks, already waiting on something, or in Maybe.',
+    description: 'Create a task. It can start in a list, blocked by other tasks, already waiting on something outside, in Later, or in Maybe.',
     input: createTaskInput,
     readOnly: false,
     run: (service, source, input) => taskOutcome(service, toOutcome(service.createTask(source, input))),
   }),
   update_task: operation({
     description: 'Edit a task. Only the fields you pass change. `blockedBy` replaces the whole set of blockers. ' +
-      'Starring or scheduling a maybe or archived task makes it open.',
+      'Starring or scheduling a later, maybe or archived task makes it open.',
     input: updateTaskInput,
     readOnly: false,
     run: (service, source, input) => taskOutcome(service, toOutcome(service.updateTask(source, input))),
@@ -109,22 +109,29 @@ export const agentOperations = {
     run: (service, source, input) => taskOutcome(service, toOutcome(service.completeTask(source, input.id))),
   }),
   reopen_task: operation({
-    description: 'Make a done, waiting, maybe or archived task open again.',
+    description: 'Make a done, later, waiting, maybe or archived task open again.',
     input: taskIdInput,
     readOnly: false,
     run: (service, source, input) => taskOutcome(service, toOutcome(service.reopenTask(source, input.id))),
   }),
   set_waiting: operation({
     description:
-      'Mark a task as waiting on someone or something outside your control. It will come up for review every `reviewEveryDays` days.',
+      'Mark a task as waiting on someone or something outside your control. At `remindAt` it asks whether it is still waiting, ' +
+      'and then `again` after each time it is. Also changes the reminders of a task already waiting.',
     input: setWaitingInput,
     readOnly: false,
     run: (service, source, input) => taskOutcome(service, toOutcome(service.setWaiting(source, input))),
   }),
+  set_later: operation({
+    description: 'Put a task in Later: to be done, but not now. Removes its star and time. reopen_task moves it to Next.',
+    input: taskIdInput,
+    readOnly: false,
+    run: (service, source, input) => taskOutcome(service, toOutcome(service.setLater(source, input.id))),
+  }),
   set_maybe: operation({
     description:
       'Put a task in Maybe: undecided whether it will ever be done, but kept in sight. With `remindAt`, it is offered in Next ' +
-      'at that time. Also changes the reminder of a task already in Maybe. Removes its star and time slot.',
+      'at that time. Also changes the reminder of a task already in Maybe. Removes its star and time.',
     input: setMaybeInput,
     readOnly: false,
     run: (service, source, input) => taskOutcome(service, toOutcome(service.setMaybe(source, input))),
@@ -136,7 +143,7 @@ export const agentOperations = {
     run: (service, source, input) => taskOutcome(service, toOutcome(service.archiveTask(source, input.id))),
   }),
   mark_reviewed: operation({
-    description: 'Record that a waiting task was checked on and is still waiting. Moves its next review one interval ahead.',
+    description: 'Record that a waiting task was checked on and is still waiting. Its next reminder moves one `again` interval from now.',
     input: taskIdInput,
     readOnly: false,
     run: (service, source, input) => taskOutcome(service, toOutcome(service.markReviewed(source, input.id))),

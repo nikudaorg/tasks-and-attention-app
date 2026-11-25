@@ -5,7 +5,8 @@ import { useClock } from './clock.tsx';
 import { byScheduleStart, slotState, type Model } from './model.ts';
 import { useTaskDrag } from './dragging.tsx';
 import { CheckButton, DoneThenButton, StatusPill } from './TaskRow.tsx';
-import { formatSlot, humanMinutes, minutesBetween, slotTimes } from './when.ts';
+import { formatSchedule, humanMinutes, minutesBetween, slotTimes } from './when.ts';
+import { localZone } from './zone.ts';
 
 /** A task whose time slot is running right now: the one thing the home page puts first. */
 export const NowCard = ({
@@ -24,9 +25,9 @@ export const NowCard = ({
   const { now } = useClock();
   const drag = useTaskDrag(view);
   const schedule = view.task.schedule;
-  if (schedule === null) return null;
+  if (schedule === null || !('minutes' in schedule)) return null;
   const start = new Date(schedule.start);
-  const end = new Date(scheduleEnd(schedule));
+  const end = new Date(scheduleEnd(schedule, localZone));
   const left = Math.max(minutesBetween(now, end), 0);
   const elapsed = Math.min(Math.max((now.getTime() - start.getTime()) / (end.getTime() - start.getTime()), 0), 1);
 
@@ -76,6 +77,7 @@ export const NothingNow = ({ model }: { model: Model }) => {
     .filter((v) => isActive(v.status) && slotState(v, clock.now) === 'upcoming')
     .sort(byScheduleStart)[0];
   const schedule = upcoming?.task.schedule ?? null;
+  const until = schedule !== null && 'minutes' in schedule ? Math.max(minutesBetween(now, new Date(schedule.start)), 1) : null;
   return (
     <div className="nothing-now">
       <span className="idle-dot" aria-hidden="true" />
@@ -85,8 +87,8 @@ export const NothingNow = ({ model }: { model: Model }) => {
           <CalendarClock size={13} />
           Up next: <strong>{upcoming.task.title}</strong>
           <span className="num">
-            {formatSlot(new Date(schedule.start), schedule.minutes, now)}, in{' '}
-            {humanMinutes(Math.max(minutesBetween(now, new Date(schedule.start)), 1))}
+            {formatSchedule(schedule, now)}
+            {until !== null && until < 24 * 60 && `, in ${humanMinutes(until)}`}
           </span>
         </span>
       ) : (

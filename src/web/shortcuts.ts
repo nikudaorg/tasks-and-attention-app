@@ -12,12 +12,13 @@ export const shortcuts = [
 
   { id: 'goFocus', group: 'Go to', keys: ['g f', '1'], label: 'Focus' },
   { id: 'goNext', group: 'Go to', keys: ['g n', '2'], label: 'Next' },
-  { id: 'goWaiting', group: 'Go to', keys: ['g w', '3'], label: 'Waiting' },
-  { id: 'goBlocked', group: 'Go to', keys: ['g b', '4'], label: 'Blocked' },
-  { id: 'goScheduled', group: 'Go to', keys: ['g s', '5'], label: 'Scheduled' },
-  { id: 'goMaybe', group: 'Go to', keys: ['g m', '6'], label: 'Maybe' },
-  { id: 'goDone', group: 'Go to', keys: ['g d', '7'], label: 'Done' },
-  { id: 'goArchive', group: 'Go to', keys: ['g a', '8'], label: 'Archive' },
+  { id: 'goLater', group: 'Go to', keys: ['g l', '3'], label: 'Later' },
+  { id: 'goWaiting', group: 'Go to', keys: ['g w', '4'], label: 'Waiting' },
+  { id: 'goBlocked', group: 'Go to', keys: ['g b', '5'], label: 'Blocked' },
+  { id: 'goScheduled', group: 'Go to', keys: ['g s', '6'], label: 'Scheduled' },
+  { id: 'goMaybe', group: 'Go to', keys: ['g m', '7'], label: 'Maybe' },
+  { id: 'goDone', group: 'Go to', keys: ['g d', '8'], label: 'Done' },
+  { id: 'goArchive', group: 'Go to', keys: ['g a', '9'], label: 'Archive' },
   { id: 'goHistory', group: 'Go to', keys: ['g h'], label: 'History' },
 
   { id: 'down', group: 'Selected task', keys: ['j', 'ArrowDown'], label: 'Select next task' },
@@ -27,12 +28,13 @@ export const shortcuts = [
   { id: 'complete', group: 'Selected task', keys: ['x'], label: 'Mark done (or reopen)' },
   { id: 'doneThen', group: 'Selected task', keys: ['c'], label: 'Done, and add the task that comes next' },
   { id: 'star', group: 'Selected task', keys: ['s'], label: 'Star / unstar (Focus)' },
-  { id: 'schedule', group: 'Selected task', keys: ['d'], label: 'Schedule for a time (type “15:00”, “tomorrow 9:30 1h”…)' },
-  { id: 'waiting', group: 'Selected task', keys: ['w'], label: 'Mark as waiting for…' },
-  { id: 'reviewed', group: 'Selected task', keys: ['r'], label: 'Still waiting: review again later' },
+  { id: 'schedule', group: 'Selected task', keys: ['d'], label: 'Schedule (type “fri”, “15:00”, “tomorrow 9:30 1h”, “in 2h”…)' },
+  { id: 'later', group: 'Selected task', keys: ['z'], label: 'Move to Later: to be done, but not now' },
+  { id: 'waiting', group: 'Selected task', keys: ['w'], label: 'Mark as waiting (type when to be reminded)' },
+  { id: 'reviewed', group: 'Selected task', keys: ['r'], label: 'Still waiting: ask again later' },
   { id: 'maybe', group: 'Selected task', keys: ['m'], label: 'Move to Maybe (type when to be reminded, or leave it empty)' },
   { id: 'archive', group: 'Selected task', keys: ['a'], label: 'Archive (or bring back)' },
-  { id: 'putInNext', group: 'Selected task', keys: ['p'], label: 'Put in Next: decide to do it' },
+  { id: 'putInNext', group: 'Selected task', keys: ['p'], label: 'Put in Next' },
   { id: 'blocker', group: 'Selected task', keys: ['b'], label: 'Add a blocker' },
   { id: 'then', group: 'Selected task', keys: ['t'], label: 'Add a next step after this task' },
   { id: 'list', group: 'Selected task', keys: ['l'], label: 'Move to a list' },
@@ -67,6 +69,10 @@ const eventKey = (e: KeyboardEvent): string => {
 
 const SEQUENCE_TIMEOUT_MS = 1200;
 
+/** Enter on a button or link reached by keyboard presses it, as anywhere else. */
+const isPressing = (e: KeyboardEvent): boolean =>
+  e.key === 'Enter' && e.target instanceof HTMLElement && e.target.closest('button, a, summary') !== null;
+
 const isTyping = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement && target.closest('input, textarea, select, [contenteditable="true"]') !== null;
 
@@ -83,7 +89,7 @@ export const useShortcuts = (handlers: Partial<Record<ShortcutId, () => void>>) 
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing) return;
       const key = eventKey(e);
-      if (isTyping(e.target) && key !== 'mod+Enter') return;
+      if ((isTyping(e.target) || isPressing(e)) && key !== 'mod+Enter') return;
       if (e.altKey || ((e.metaKey || e.ctrlKey) && !key.startsWith('mod+'))) return;
 
       const prefix = pending.current !== null && Date.now() - pending.current.at < SEQUENCE_TIMEOUT_MS ? pending.current.key : null;

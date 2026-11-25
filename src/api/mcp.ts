@@ -9,10 +9,12 @@ const buildServer = (service: Service, agentName: string | null): McpServer => {
     { name: 'todo-app', version: '1.0.0' },
     {
       instructions:
-        'A personal GTD-style task list. Tasks are open, waiting (on something outside, with a review interval) or done. ' +
+        'A personal GTD-style task list. Tasks are open, later (to be done, not now), waiting (on something outside, with reminders), ' +
+        'maybe (undecided), done or archived. ' +
         'An open task with unfinished blockers is blocked; one whose time slot starts more than 24 hours ahead is ' +
         '"scheduled"; otherwise it is "next". Functional lists group tasks by context. ' +
-        'Tasks can be scheduled into a time slot (`schedule: {start, minutes}`); send times with the user\'s UTC offset. ' +
+        'Tasks can be scheduled into a time slot (`schedule: {start, minutes}`) or a whole day (`schedule: {start: "2026-11-28"}`). ' +
+        'Any future time is a day or an exact time; send exact times with the user\'s UTC offset. ' +
         'Every change you make is recorded and can be undone by the owner.',
     },
   );

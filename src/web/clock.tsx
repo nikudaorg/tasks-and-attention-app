@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { toTimestamp, type ViewClock } from '../domain/index.ts';
+import { localZone } from './zone.ts';
 
 /** The current moment, in both forms the UI needs: a local Date and the domain's view clock. */
 export type Clock = { readonly now: Date; readonly view: ViewClock };
@@ -8,7 +9,7 @@ const endOfLocalDay = (d: Date): Date => new Date(d.getFullYear(), d.getMonth(),
 
 const clockAt = (now: Date): Clock => ({
   now,
-  view: { now: toTimestamp(now), horizon: toTimestamp(endOfLocalDay(now)) },
+  view: { now: toTimestamp(now), horizon: toTimestamp(endOfLocalDay(now)), zone: localZone },
 });
 
 const TICK_MS = 30_000;

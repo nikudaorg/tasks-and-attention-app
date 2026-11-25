@@ -26,7 +26,7 @@ const ViewCount = ({ view, model }: { view: TaskViewName; model: Model }) => {
   }
   if (view === 'waiting') {
     const due = model.views.filter(reviewDue).length;
-    if (due > 0) return <span className="badge attention num" title={`${due} due for review`}>{due}</span>;
+    if (due > 0) return <span className="badge attention num" title={`${due} to check on`}>{due}</span>;
   }
   if (view === 'next') {
     const offered = model.views.filter(reminderDue).length;

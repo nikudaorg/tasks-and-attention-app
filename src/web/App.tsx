@@ -14,6 +14,7 @@ import { QUICK_ADD_ID, TaskPage, type Expanded } from './TaskPage.tsx';
 import type { EditorIntent } from './TaskEditor.tsx';
 import { ShortcutHelp } from './ShortcutHelp.tsx';
 import { useShortcuts } from './shortcuts.ts';
+import { useClickOutside } from './clickOutside.ts';
 import { UnblockedProvider, useUnblocked } from './unblocked.ts';
 import type { TaskView } from '../service/index.ts';
 
@@ -164,6 +165,30 @@ const Workspace = () => {
     setExpanded(null);
   };
 
+  /** Closes the task's editor for someone using the mouse, unless the same click opened another one. */
+  const leaveTask = (id: TaskId) => {
+    if (justAdded.current === id) justAdded.current = null;
+    setExpanded((current) => (current?.id === id ? null : current));
+    setSelectedId((current) => (current === id ? null : current));
+  };
+
+  // The selection is the keyboard's cursor: a click anywhere else puts it away. An open editor sees to itself.
+  useClickOutside(
+    selectedId !== null && expanded === null,
+    (target) => target.closest(`[data-task-id="${selectedId}"]`) !== null,
+    () => selectedId !== null && leaveTask(selectedId),
+  );
+
+  // A button pressed with the mouse gives the focus back, so the next key goes to the app and not to that button.
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      const { activeElement } = document;
+      if (e.detail > 0 && activeElement instanceof HTMLElement && activeElement.closest('button, a') !== null) activeElement.blur();
+    };
+    document.addEventListener('click', onClick);
+    return () => document.removeEventListener('click', onClick);
+  }, []);
+
   const openTask = (id: TaskId) => {
     const view = model?.byId.get(id);
     if (view === undefined) return;
@@ -240,6 +265,7 @@ const Workspace = () => {
           undo: () => actions.undo.mutate(),
           goFocus: go({ kind: 'view', view: 'focus' }),
           goNext: go({ kind: 'view', view: 'next' }),
+          goLater: go({ kind: 'view', view: 'later' }),
           goWaiting: go({ kind: 'view', view: 'waiting' }),
           goBlocked: go({ kind: 'view', view: 'blocked' }),
           goScheduled: go({ kind: 'view', view: 'scheduled' }),
@@ -259,8 +285,9 @@ const Workspace = () => {
           reviewed: onSelected((v) =>
             v.task.state.kind === 'waiting'
               ? actions.markReviewed.mutate({ id: v.task.id })
-              : toast('info', 'Only waiting tasks have reviews. Press W to mark this one as waiting.'),
+              : toast('info', 'Only waiting tasks ask about themselves. Press W to mark this one as waiting.'),
           ),
+          later: onSelected((v) => actions.setLater.mutate({ id: v.task.id })),
           waiting: onSelected((v) => open(v.task.id, 'waiting')),
           maybe: onSelected((v) => open(v.task.id, 'maybe')),
           archive: onSelected((v) =>
@@ -311,6 +338,7 @@ const Workspace = () => {
                   onDoneThen={doneThen}
                   onReschedule={(id) => open(id, 'when')}
                   onClose={closeEditor}
+                  onLeave={leaveTask}
                   onOpenTask={openTask}
                 />
               </UnblockedProvider>

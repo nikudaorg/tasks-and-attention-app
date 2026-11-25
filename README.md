@@ -5,37 +5,40 @@
 A personal GTD-style task manager, inspired by NirvanaHQ but simpler. Self-hosted, single user, with an API for AI agents.
 
 - **Next**: open tasks you can do now. Tasks planned for more than 24 hours ahead are in Scheduled instead. Finished tasks stay for 24 hours, crossed out at the bottom of their list.
-- **Waiting**: tasks waiting on someone or something. Each has a review interval you type when you create it: `3`, `3d`, `2w` or `1m` (`↑`/`↓` step through common values). Set it in the Waiting page's quick add, or press `w` on any task. When the review comes due, the task shows up in Focus and the sidebar badge turns amber. "Still waiting" pushes the next review one interval ahead.
+- **Later**: things you will do, but not now. They stay there until you move them to Next (or star or schedule them).
+- **Waiting**: tasks out of your hands. Each has two reminders. **Remind me** is when it first asks whether you are still waiting; it is a time like any other (below), `in 1d` unless you type something else. **Then again** is how long until it asks again each time you answer yes: `30min`, `2h`, `1d`, `2w` or `1m` (months), one day by default (`↑`/`↓` step through common values). When a reminder comes, the task shows up in Focus and the sidebar badge turns amber. Set both in the Waiting page's quick add, or press `w` on any task.
 - **Blocked**: open tasks whose blockers (other tasks) aren't done yet. Blocking is a graph, so you can build sequences ("Then…" in the task editor) or depend on several tasks at once. Cycles are rejected. When finishing a task unblocks another, the freed task carries an "Unblocked" badge until you leave the first page you see it on.
 - **Lists** (e.g. "Buy", "Calls"): group tasks by context. A list says nothing about order; each task in it keeps its own blockers. On every page except Done, a list's tasks are nested under its name. Drag a task onto another list (in the page, the sidebar, or the bar that appears while dragging) to move it; on touch, press and hold first.
-- **Maybe**: things you may never do but want to keep in sight. You can type when to be reminded (`2w`, `fri`, `28.11`, `mar 1`) or leave it empty. When that day comes, the task is offered at the top of Next, in its own panel: **Do it**, **Back to Maybe** (with a new reminder or none), or **Archive**. Maybe tasks have no star or time slot; giving them one puts them in Next.
+- **Maybe**: things you may never do but want to keep in sight. You can type when to be reminded, or leave it empty. When that time comes, the task is offered at the top of Next, in its own panel: **Do it**, **Back to Maybe** (with a new reminder or none), or **Archive**. Maybe and Later tasks have no star or time; giving them one puts them in Next.
 - **Archive**: things you decided not to do. They stop blocking other tasks.
-- **Scheduled time**: give any task a time slot by typing it: `15:00`, `tomorrow 9:30 1h`, `fri 14-15:30`, `28.11 10:00 45m`, `nov 28 3pm`, `in 2h`, `now`. Times use `:`, dates use `.` (day.month), and a slot without a length lasts 30 minutes. In quick add, end the title with `@ <time>` (e.g. `Call the bank @ tomorrow 10:00`); on a task, press `d` or use the **When** field.
+- **Times**: every time in the future is typed the same way, and is always a date or a date and time. A date (`fri`, `28.11`, `nov 28`, `tomorrow`) means 8:00 that day. A date and time is `fri 15:00`, `28.11 10:00`, or `15:00` for the next one. How far ahead is `in 7 min`, `in 7h`, `in 7d`, `in 7w` or `in 7m` (months), with or without "in": minutes and hours give an exact time, longer ones a date. Times use `:`, dates use `.` (day.month). "8:00" and "that day" follow the time zone of the browser you last used; before the first visit, the server's.
+- **Scheduling**: plan a task for a whole day, or for a slot by adding a time. A slot lasts 30 minutes unless you add a length or an end: `tomorrow 9:30 1h`, `28.11 10:00 45min`, `fri 14-15:30`. In quick add, end the title with `@ <time>` (e.g. `Call the bank @ tomorrow 10:00`); on a task, press `d` or use the **When** field.
 - **Scheduled**: tasks whose time is more than 24 hours away, soonest first. Each moves to Next by itself 24 hours before it starts. Blocked and waiting tasks stay on their own pages whatever their time.
-- **Focus** (the home page): a highlighted card for whatever is scheduled right now, with time left, then **earlier** tasks whose time has passed (each asks “Did you do it?”, with Yes or Not yet to pick another time), the rest of **today**, waiting tasks **due for review**, and **starred** tasks. When nothing is running it says so and shows what's up next.
+- **Focus** (the home page): a highlighted card for whatever is scheduled right now, with time left, then **earlier** tasks whose time has passed (each asks “Did you do it?”, with Yes or Not yet to pick another time), tasks planned for **today** at no particular time, the rest of today, waiting tasks that ask whether you are **still waiting**, and **starred** tasks. When nothing is running it says so and shows what's up next.
 - **History**: every change from the UI or an agent, with a diff. "Restore to here" puts everything back as it was right after that change. The restore is recorded as a new change, so nothing is erased and you can undo the restore the same way. Agents can't see or use history.
 
 ## Keyboard shortcuts
 
-Press `?` in the app for the full list.
+Press `?` in the app for the full list. With the mouse, clicking outside an open task closes it and saves what you typed.
 
 | Keys | Action |
 |---|---|
 | `n` | New task |
-| `g` then `f` / `n` / `w` / `b` / `s` / `m` / `d` / `a`, or `1`–`8` | Go to Focus / Next / Waiting / Blocked / Scheduled / Maybe / Done / Archive |
+| `g` then `f` / `n` / `l` / `w` / `b` / `s` / `m` / `d` / `a`, or `1`–`9` | Go to Focus / Next / Later / Waiting / Blocked / Scheduled / Maybe / Done / Archive |
 | `g` then `h` | Go to History |
 | `Ctrl/⌘ Z` | Undo the last change. Press again to keep going back; each undo is recorded in History. |
-| `j` `k` or `↓` `↑` | Move the selection |
+| `j` `k` or `↓` `↑` | Move the selection. It is the keyboard's cursor: the keys below act on the selected task. Clicking elsewhere clears it. |
 | `Enter` / `o` | Open or close the selected task |
 | `x` | Done (or reopen) |
 | `c` | Done, and add the task that comes next (same list, linked to this one, in Next by default); opens it for editing, where you can pick another state |
 | `s` | Star (Focus) |
 | `d` | Schedule: jump to the When field |
-| `w` | Mark waiting: opens the "Waiting for" field |
+| `z` | Move to Later |
+| `w` | Mark waiting: opens the "Remind me" field (`Enter` takes the defaults) |
 | `m` | Move to Maybe: opens the "Remind me" field (`Enter` on empty means no reminder) |
 | `a` | Archive (or bring back) |
-| `p` | Put in Next: decide to do it |
-| `r` | Still waiting: push the next review one interval ahead |
+| `p` | Put in Next |
+| `r` | Still waiting: ask again one interval from now |
 | `b` | Add a blocker |
 | `t` | Add a next step that waits for this task |
 | `l` | Move to a list |
@@ -71,7 +74,7 @@ Data lives in one SQLite file (`DATABASE_PATH`, default `./data/todo.db`). Back 
 
 Every request needs `Authorization: Bearer <API_TOKEN>`. Send `X-Agent-Name: <name>` too, so History shows which agent made each change.
 
-Agents can list, read, create and edit tasks, mark them done or waiting, put them in Maybe or the Archive, record reviews, add next steps, and list or create lists. They cannot delete anything or touch history.
+Agents can list, read, create and edit tasks, mark them done or waiting, put them in Later, Maybe or the Archive, answer that a task is still waiting, add next steps, and list or create lists. They cannot delete anything or touch history.
 
 ### MCP (streamable HTTP)
 
@@ -99,7 +102,7 @@ Generic MCP client config:
 }
 ```
 
-Tools: `list_tasks`, `get_task`, `create_task`, `update_task`, `complete_task`, `reopen_task`, `set_waiting`, `set_maybe`, `archive_task`, `mark_reviewed`, `add_next_step`, `list_lists`, `create_list`.
+Tools: `list_tasks`, `get_task`, `create_task`, `update_task`, `complete_task`, `reopen_task`, `set_waiting`, `set_later`, `set_maybe`, `archive_task`, `mark_reviewed`, `add_next_step`, `list_lists`, `create_list`.
 
 ### ChatGPT
 
@@ -125,7 +128,7 @@ Then in ChatGPT: **Plugins** → **+** → **Add custom MCP server**. Enter a na
 curl -X POST http://localhost:4400/api/create_task \
   -H "Authorization: Bearer $API_TOKEN" -H "X-Agent-Name: my-script" \
   -H "Content-Type: application/json" \
-  -d '{"title": "Call the bank", "waiting": {"waitingFor": "Callback from support", "reviewEveryDays": 2}}'
+  -d '{"title": "Call the bank", "waiting": {"remindAt": "2026-11-28", "again": "2d"}}'
 ```
 
 Responses are `{"result": ...}` on success and `{"error": "..."}` with status 400 or 404 on failure.
