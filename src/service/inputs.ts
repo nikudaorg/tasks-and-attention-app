@@ -1,5 +1,9 @@
 import { z } from 'zod';
 import {
+  boardItemIdSchema,
+  boardItemSchema,
+  cardHeightSchema,
+  cardWidthSchema,
   DEFAULT_AGAIN,
   daySchema,
   intervalSchema,
@@ -123,3 +127,34 @@ export const changePageInput = z.object({
   cursor: z.number().int().positive().nullish(),
   limit: z.number().int().min(1).max(200),
 });
+
+const [, textItem, strokeItem] = boardItemSchema.options;
+const point = { x: textItem.shape.x, y: textItem.shape.y };
+
+export const placeTaskInput = z.object({
+  taskId: taskIdSchema,
+  ...point,
+});
+
+export const createBoardTaskInput = z.object({
+  task: createTaskInput,
+  ...point,
+});
+
+/** Text and drawings get their id from whoever makes them, so they can be shown before the server answers. */
+export const addBoardItemInput = z.discriminatedUnion('kind', [textItem.omit({ z: true }), strokeItem.omit({ z: true })]);
+
+export const moveBoardItemsInput = z.object({
+  moves: z.array(z.object({ id: boardItemIdSchema, ...point })).min(1).max(5000),
+});
+
+export const resizeCardInput = z.object({ id: boardItemIdSchema, w: cardWidthSchema, h: cardHeightSchema });
+
+export const editBoardTextInput = z.object({
+  id: boardItemIdSchema,
+  text: textItem.shape.text,
+  size: textItem.shape.size,
+  color: textItem.shape.color,
+});
+
+export const boardItemIdsInput = z.object({ ids: z.array(boardItemIdSchema).min(1).max(5000) });

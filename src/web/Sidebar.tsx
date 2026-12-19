@@ -1,4 +1,4 @@
-import { Check, History, Keyboard, LogOut, Plus } from 'lucide-react';
+import { Check, History, Keyboard, LogOut, Plus, Shapes } from 'lucide-react';
 import { useState } from 'react';
 import { isActive, listColors, taskViewNames, type List, type TaskViewName } from '../domain/index.ts';
 import { useActions } from './actions.tsx';
@@ -125,6 +125,10 @@ export const Sidebar = ({
             </a>
           );
         })}
+        <a className="nav-item" href={routeHref({ kind: 'board' })} aria-current={route.kind === 'board' ? 'page' : undefined}>
+          <Shapes size={18} className="icon-board" />
+          <span className="label">Board</span>
+        </a>
       </div>
 
       <div className="nav-heading">

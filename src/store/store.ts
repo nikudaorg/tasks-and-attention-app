@@ -3,6 +3,7 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import {
+  boardItemSchema,
   changeSchema,
   changeSourceSchema,
   diffSnapshots,
@@ -12,6 +13,8 @@ import {
   timeZoneSchema,
   toTimestamp,
   type Change,
+  type BoardItem,
+  type BoardItemId,
   type ChangeSource,
   type List,
   type ListId,
@@ -24,6 +27,7 @@ import {
 export type Draft = {
   readonly tasks: Map<TaskId, Task>;
   readonly lists: Map<ListId, List>;
+  readonly boardItems: Map<BoardItemId, BoardItem>;
 };
 
 export type Step<V, E> =
@@ -55,7 +59,7 @@ const changeRowSchema = z.object({
 
 const parseChange = (row: unknown): Change => changeSchema.parse(changeRowSchema.parse(row));
 
-const entityRowSchema = z.object({ kind: z.enum(['task', 'list']), data: z.string() });
+const entityRowSchema = z.object({ kind: z.enum(['task', 'list', 'boardItem']), data: z.string() });
 
 const migrate = (db: DatabaseSync): void => {
   db.exec(`
@@ -82,18 +86,29 @@ const migrate = (db: DatabaseSync): void => {
 const loadSnapshot = (db: DatabaseSync): Snapshot => {
   const tasks = new Map<TaskId, Task>();
   const lists = new Map<ListId, List>();
+  const boardItems = new Map<BoardItemId, BoardItem>();
   for (const raw of db.prepare('SELECT kind, data FROM entities').all()) {
     const row = entityRowSchema.parse(raw);
     const data: unknown = JSON.parse(row.data);
-    if (row.kind === 'task') {
-      const task = taskSchema.parse(data);
-      tasks.set(task.id, task);
-    } else {
-      const list = listSchema.parse(data);
-      lists.set(list.id, list);
+    switch (row.kind) {
+      case 'task': {
+        const task = taskSchema.parse(data);
+        tasks.set(task.id, task);
+        break;
+      }
+      case 'list': {
+        const list = listSchema.parse(data);
+        lists.set(list.id, list);
+        break;
+      }
+      case 'boardItem': {
+        const item = boardItemSchema.parse(data);
+        boardItems.set(item.id, item);
+        break;
+      }
     }
   }
-  return { tasks, lists };
+  return { tasks, lists, boardItems };
 };
 
 const settingRowSchema = z.object({ value: z.string() });
@@ -135,7 +150,7 @@ export const createStore = (databasePath: string) => {
     run: (draft: Draft, current: Snapshot) => S,
   ): TransactResult<StepValue<S>, StepError<S>> => {
     const before = snapshot;
-    const draft: Draft = { tasks: new Map(before.tasks), lists: new Map(before.lists) };
+    const draft: Draft = { tasks: new Map(before.tasks), lists: new Map(before.lists), boardItems: new Map(before.boardItems) };
     const step = run(draft, before) as Step<StepValue<S>, StepError<S>>;
     if (step.kind === 'abort') return { kind: 'failed', error: step.error };
 
@@ -155,7 +170,7 @@ export const createStore = (databasePath: string) => {
         JSON.stringify(diffs),
       );
       db.exec('COMMIT');
-      snapshot = { tasks: draft.tasks, lists: draft.lists };
+      snapshot = { tasks: draft.tasks, lists: draft.lists, boardItems: draft.boardItems };
       return { kind: 'committed', value: step.value, changeId: Number(result.lastInsertRowid) };
     } catch (error) {
       db.exec('ROLLBACK');

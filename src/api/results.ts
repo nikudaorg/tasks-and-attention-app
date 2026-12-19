@@ -22,6 +22,14 @@ export const describeError = (error: ServiceError): string => {
       return `“${error.title}” is already done or archived.`;
     case 'nothingToUndo':
       return 'Nothing left to undo.';
+    case 'boardItemNotFound':
+      return 'That is no longer on the board.';
+    case 'boardItemExists':
+      return `Board item ${error.id} already exists.`;
+    case 'notACard':
+      return 'Only task cards can be resized.';
+    case 'notText':
+      return 'Only text on the board can be edited as text.';
     case 'notWaiting':
       return `Task ${error.id} is not waiting, so it has nothing to review.`;
   }

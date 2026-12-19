@@ -72,6 +72,46 @@ export const listSchema = z.object({
 });
 export type List = Readonly<z.infer<typeof listSchema>>;
 
+export const boardItemIdSchema = z.string().min(1).max(100).brand<'BoardItemId'>();
+export type BoardItemId = z.infer<typeof boardItemIdSchema>;
+
+/** A place on the board. The board has no edges, but numbers this far out mean something went wrong. */
+const coordinateSchema = z.number().min(-10_000_000).max(10_000_000);
+
+/** `ink` is the board's plain foreground; the rest are the list colours. */
+export const inkColors = ['ink', ...listColors] as const;
+export const inkColorSchema = z.enum(inkColors);
+export type InkColor = z.infer<typeof inkColorSchema>;
+
+export const textSizes = ['s', 'm', 'l'] as const;
+
+export const CARD_DEFAULT = { w: 240, h: 112 } as const;
+export const cardWidthSchema = z.number().min(120).max(1200);
+export const cardHeightSchema = z.number().min(56).max(1200);
+
+/** Every item sits at (`x`, `y`), its top left corner, and is drawn above items with a lower `z`. */
+const placed = { id: boardItemIdSchema, x: coordinateSchema, y: coordinateSchema, z: z.number().int() };
+
+export const boardItemSchema = z.discriminatedUnion('kind', [
+  /** A task, drawn as a rectangle. A task has at most one card. */
+  z.object({ ...placed, kind: z.literal('card'), taskId: taskIdSchema, w: cardWidthSchema, h: cardHeightSchema }),
+  z.object({ ...placed, kind: z.literal('text'), text: z.string().trim().min(1).max(5000), size: z.enum(textSizes), color: inkColorSchema }),
+  /** A pen line. `points` are x, y pairs relative to (`x`, `y`). */
+  z.object({
+    ...placed,
+    kind: z.literal('stroke'),
+    points: z
+      .array(coordinateSchema)
+      .min(2)
+      .max(20_000)
+      .refine((p) => p.length % 2 === 0, 'Points come in x, y pairs.'),
+    color: inkColorSchema,
+    width: z.number().min(1).max(40),
+  }),
+]);
+export type BoardItem = Readonly<z.infer<typeof boardItemSchema>>;
+export type Card = Extract<BoardItem, { kind: 'card' }>;
+
 export const changeSourceSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('ui') }),
   /** `agentName: null`: the agent did not identify itself. */
@@ -86,6 +126,7 @@ export type ChangeSource = z.infer<typeof changeSourceSchema>;
 export const entityDiffSchema = z.discriminatedUnion('entity', [
   z.object({ entity: z.literal('task'), id: taskIdSchema, before: taskSchema.nullable(), after: taskSchema.nullable() }),
   z.object({ entity: z.literal('list'), id: listIdSchema, before: listSchema.nullable(), after: listSchema.nullable() }),
+  z.object({ entity: z.literal('boardItem'), id: boardItemIdSchema, before: boardItemSchema.nullable(), after: boardItemSchema.nullable() }),
 ]);
 export type EntityDiff = z.infer<typeof entityDiffSchema>;
 
@@ -101,4 +142,5 @@ export type Change = z.infer<typeof changeSchema>;
 export type Snapshot = {
   readonly tasks: ReadonlyMap<TaskId, Task>;
   readonly lists: ReadonlyMap<ListId, List>;
+  readonly boardItems: ReadonlyMap<BoardItemId, BoardItem>;
 };

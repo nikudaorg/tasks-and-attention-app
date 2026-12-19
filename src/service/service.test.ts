@@ -307,3 +307,46 @@ test('completing a task can add the next one, ready to do, as one undoable chang
   assert.equal(service.task(b.id).kind, 'taskNotFound');
   assert.deepEqual(statusOf(service, a.id), { kind: 'waiting', reviewDue: false });
 });
+
+test('a task has one card on the board; placing it again moves it', () => {
+  const { service } = setup();
+  const task = created(service.createTask(ui, { title: 'Sketch' }));
+  assert.equal(service.placeTask(ui, { taskId: task.id, x: 10, y: 20 }).kind, 'committed');
+  service.placeTask(ui, { taskId: task.id, x: 300, y: 40 });
+  const cards = service.board().filter((i) => i.kind === 'card');
+  assert.equal(cards.length, 1);
+  assert.deepEqual([cards[0]?.x, cards[0]?.y], [300, 40]);
+});
+
+test('a task made on the board goes where it was asked to, with its card', () => {
+  const { service } = setup();
+  const task = created(service.createBoardTask(ui, { task: createTaskInput.parse({ title: 'Plan', later: true }), x: 5, y: 6 }));
+  assert.equal(statusOf(service, task.id)?.kind, 'later');
+  assert.equal(service.board().length, 1);
+  assert.equal(service.history({ limit: 5 }).changes.length, 1);
+});
+
+test('clearing finished takes only cards of done or archived tasks; deleting a task takes its card', () => {
+  const { service } = setup();
+  const done = created(service.createTask(ui, { title: 'Done' }));
+  const open = created(service.createTask(ui, { title: 'Open' }));
+  const gone = created(service.createTask(ui, { title: 'Gone' }));
+  for (const t of [done, open, gone]) service.placeTask(ui, { taskId: t.id, x: 0, y: 0 });
+  service.addBoardItem(ui, { id: 'line-1' as never, kind: 'stroke', x: 0, y: 0, points: [0, 0, 5, 5], color: 'ink', width: 2 });
+  service.completeTask(ui, done.id);
+  service.removeFinishedFromBoard(ui);
+  service.deleteTask(ui, gone.id);
+  const left = service.board().map((i) => (i.kind === 'card' ? i.taskId : i.kind));
+  assert.deepEqual(left.sort(), [open.id, 'stroke'].sort());
+  // The task itself stays; only its card went.
+  assert.equal(statusOf(service, done.id)?.kind, 'done');
+});
+
+test('undo brings back what was taken off the board', () => {
+  const { service } = setup();
+  service.addBoardItem(ui, { id: 'note-1' as never, kind: 'text', x: 0, y: 0, text: 'Ideas', size: 'm', color: 'ink' });
+  service.removeBoardItems(ui, { ids: ['note-1' as never] });
+  assert.equal(service.board().length, 0);
+  service.undo();
+  assert.equal(service.board().length, 1);
+});

@@ -19,6 +19,7 @@ export const shortcuts = [
   { id: 'goMaybe', group: 'Go to', keys: ['g m', '7'], label: 'Maybe' },
   { id: 'goDone', group: 'Go to', keys: ['g d', '8'], label: 'Done' },
   { id: 'goArchive', group: 'Go to', keys: ['g a', '9'], label: 'Archive' },
+  { id: 'goBoard', group: 'Go to', keys: ['g o', '0'], label: 'Board' },
   { id: 'goHistory', group: 'Go to', keys: ['g h'], label: 'History' },
 
   { id: 'down', group: 'Selected task', keys: ['j', 'ArrowDown'], label: 'Select next task' },
@@ -42,13 +43,26 @@ export const shortcuts = [
   { id: 'delete', group: 'Selected task', keys: ['#', 'Delete'], label: 'Delete' },
 
   { id: 'saveClose', group: 'Inside a task', keys: ['mod+Enter'], label: 'Save and close' },
+
+  { id: 'boardSelect', group: 'Board', keys: ['v'], label: 'Select and move things' },
+  { id: 'boardHand', group: 'Board', keys: ['h'], label: 'Move around (or hold Space, or scroll)' },
+  { id: 'boardTask', group: 'Board', keys: ['n'], label: 'New task where the pointer is (or double-click)' },
+  { id: 'boardText', group: 'Board', keys: ['t'], label: 'Write text' },
+  { id: 'boardPen', group: 'Board', keys: ['p'], label: 'Draw' },
+  { id: 'boardEraser', group: 'Board', keys: ['e'], label: 'Erase drawings and text' },
+  { id: 'boardOpen', group: 'Board', keys: ['Enter', 'o'], label: 'Open the selected task' },
+  { id: 'boardComplete', group: 'Board', keys: ['x'], label: 'Mark the selected tasks done (or reopen)' },
+  { id: 'boardRemove', group: 'Board', keys: ['Delete', 'Backspace'], label: 'Take the selection off the board' },
+  { id: 'boardSelectAll', group: 'Board', keys: ['mod+a'], label: 'Select everything' },
+  { id: 'boardFit', group: 'Board', keys: ['!'], label: 'Show everything (Shift+1)' },
+  { id: 'boardEscape', group: 'Board', keys: ['Escape'], label: 'Clear the selection' },
 ] as const;
 
 export type ShortcutId = (typeof shortcuts)[number]['id'];
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
-const keyName: Record<string, string> = { ArrowDown: '↓', ArrowUp: '↑', Enter: '↵', Escape: 'Esc', Delete: 'Del' };
+const keyName: Record<string, string> = { ArrowDown: '↓', ArrowUp: '↑', Enter: '↵', Escape: 'Esc', Delete: 'Del', Backspace: '⌫' };
 
 /** Renders one key spec as the labels of the keys to press, e.g. `mod+z` → ["⌘", "Z"]. */
 export const keyLabels = (spec: string): string[][] =>
@@ -78,7 +92,8 @@ const isTyping = (target: EventTarget | null): boolean =>
 
 /**
  * Routes key presses to handlers. Ignores keys typed into fields, except `mod+Enter`.
- * A handler that is absent leaves the key to the browser.
+ * A handler that is absent leaves the key to the browser. A key can mean different things on
+ * different pages (N adds a task to a list, or to the board): the shortcut that has a handler wins.
  */
 export const useShortcuts = (handlers: Partial<Record<ShortcutId, () => void>>) => {
   const latest = useRef(handlers);
@@ -95,7 +110,7 @@ export const useShortcuts = (handlers: Partial<Record<ShortcutId, () => void>>) 
       const prefix = pending.current !== null && Date.now() - pending.current.at < SEQUENCE_TIMEOUT_MS ? pending.current.key : null;
       pending.current = null;
       const pressed = prefix === null ? key : `${prefix} ${key}`;
-      const match = shortcuts.find((s) => (s.keys as readonly string[]).includes(pressed));
+      const match = shortcuts.find((s) => (s.keys as readonly string[]).includes(pressed) && latest.current[s.id] !== undefined);
       const handler = match === undefined ? undefined : latest.current[match.id];
       if (handler !== undefined) {
         e.preventDefault();

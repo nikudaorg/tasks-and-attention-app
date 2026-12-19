@@ -1,4 +1,4 @@
-import type { Change, EntityDiff, List, ListId, Schedule, Snapshot, Task, TaskId } from './schema.ts';
+import type { BoardItem, BoardItemId, Change, EntityDiff, List, ListId, Schedule, Snapshot, Task, TaskId } from './schema.ts';
 import { endOfDay, instantOf, toTimestamp, type TimeZone, type Timestamp } from './time.ts';
 
 export type ScheduleState = 'upcoming' | 'now' | 'today' | 'over';
@@ -101,6 +101,7 @@ const diffMaps = <K extends string, V>(
 export const diffSnapshots = (before: Snapshot, after: Snapshot): EntityDiff[] => [
   ...diffMaps<ListId, List>(before.lists, after.lists, (id, b, a) => ({ entity: 'list', id, before: b, after: a })),
   ...diffMaps<TaskId, Task>(before.tasks, after.tasks, (id, b, a) => ({ entity: 'task', id, before: b, after: a })),
+  ...diffMaps<BoardItemId, BoardItem>(before.boardItems, after.boardItems, (id, b, a) => ({ entity: 'boardItem', id, before: b, after: a })),
 ];
 
 const setOrDelete = <K, V>(map: Map<K, V>, id: K, value: V | null): void => {
@@ -112,12 +113,25 @@ const setOrDelete = <K, V>(map: Map<K, V>, id: K, value: V | null): void => {
 export const rewind = (current: Snapshot, laterChanges: readonly Change[]): Snapshot => {
   const tasks = new Map(current.tasks);
   const lists = new Map(current.lists);
+  const boardItems = new Map(current.boardItems);
   const newestFirst = [...laterChanges].sort((a, b) => b.id - a.id);
   for (const change of newestFirst) {
     for (const diff of [...change.diffs].reverse()) {
-      if (diff.entity === 'task') setOrDelete(tasks, diff.id, diff.before);
-      else setOrDelete(lists, diff.id, diff.before);
+      switch (diff.entity) {
+        case 'task':
+          setOrDelete(tasks, diff.id, diff.before);
+          break;
+        case 'list':
+          setOrDelete(lists, diff.id, diff.before);
+          break;
+        case 'boardItem':
+          setOrDelete(boardItems, diff.id, diff.before);
+          break;
+      }
     }
   }
-  return { tasks, lists };
+  return { tasks, lists, boardItems };
 };
+
+/** A task has at most one card, so the card's id is made from the task's. */
+export const cardIdOf = (taskId: TaskId): BoardItemId => `card:${taskId}` as BoardItemId;

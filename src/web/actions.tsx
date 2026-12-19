@@ -1,6 +1,12 @@
 import { useMutation } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { invalidateAll, isUnauthorized, trpc } from './client.ts';
+import type { BoardItem } from '../domain/index.ts';
+import { invalidateAll, isUnauthorized, queryClient, trpc } from './client.ts';
+
+/** Shows a board change right away; the server's answer replaces it when the data is next fetched. */
+export const patchBoard = (update: (items: readonly BoardItem[]) => readonly BoardItem[]): void => {
+  queryClient.setQueryData(trpc.state.queryKey(), (old) => (old === undefined ? old : { ...old, board: [...update(old.board)] }));
+};
 
 type Toast = { readonly id: number; readonly tone: 'info' | 'error'; readonly text: string };
 
@@ -41,6 +47,14 @@ const useCreateActions = () => {
       else toast('error', error.message);
     },
   };
+  // The board shows its changes before the server has them, so a failed one has to be taken back.
+  const boardHandlers = {
+    ...handlers,
+    onError: (error: { message: string }) => {
+      handlers.onError(error);
+      void invalidateAll();
+    },
+  };
   return {
     createTask: useMutation(trpc.createTask.mutationOptions(handlers)),
     addNextStep: useMutation(trpc.addNextStep.mutationOptions(handlers)),
@@ -57,6 +71,14 @@ const useCreateActions = () => {
     createList: useMutation(trpc.createList.mutationOptions(handlers)),
     updateList: useMutation(trpc.updateList.mutationOptions(handlers)),
     deleteList: useMutation(trpc.deleteList.mutationOptions(handlers)),
+    placeTask: useMutation(trpc.placeTask.mutationOptions(boardHandlers)),
+    createBoardTask: useMutation(trpc.createBoardTask.mutationOptions(boardHandlers)),
+    addBoardItem: useMutation(trpc.addBoardItem.mutationOptions(boardHandlers)),
+    moveBoardItems: useMutation(trpc.moveBoardItems.mutationOptions(boardHandlers)),
+    resizeCard: useMutation(trpc.resizeCard.mutationOptions(boardHandlers)),
+    editBoardText: useMutation(trpc.editBoardText.mutationOptions(boardHandlers)),
+    removeBoardItems: useMutation(trpc.removeBoardItems.mutationOptions(boardHandlers)),
+    removeFinishedFromBoard: useMutation(trpc.removeFinishedFromBoard.mutationOptions(boardHandlers)),
     restore: useMutation(trpc.restore.mutationOptions(handlers)),
     undo: useMutation(
       trpc.undo.mutationOptions({

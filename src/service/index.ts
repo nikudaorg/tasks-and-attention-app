@@ -13,4 +13,11 @@ export {
   listIdInput,
   restoreInput,
   changePageInput,
+  placeTaskInput,
+  createBoardTaskInput,
+  addBoardItemInput,
+  moveBoardItemsInput,
+  resizeCardInput,
+  editBoardTextInput,
+  boardItemIdsInput,
 } from './inputs.ts';

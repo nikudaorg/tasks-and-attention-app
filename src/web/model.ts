@@ -5,6 +5,7 @@ import {
   scheduleStart,
   scheduleState,
   taskViewNames,
+  type BoardItem,
   type List,
   type ListId,
   type ScheduleState,
@@ -19,11 +20,13 @@ import { localZone } from './zone.ts';
 export type Route =
   | { readonly kind: 'view'; readonly view: TaskViewName }
   | { readonly kind: 'list'; readonly id: ListId }
+  | { readonly kind: 'board' }
   | { readonly kind: 'history' };
 
 const parseRoute = (hash: string): Route => {
   const [, first, second] = hash.split('/');
   if (first === 'history') return { kind: 'history' };
+  if (first === 'board') return { kind: 'board' };
   if (first === 'list' && second !== undefined && second !== '') return { kind: 'list', id: second as ListId };
   const view = taskViewNames.find((v) => v === first);
   return { kind: 'view', view: view ?? 'focus' };
@@ -35,6 +38,8 @@ export const routeHref = (route: Route): string => {
       return `#/${route.view}`;
     case 'list':
       return `#/list/${route.id}`;
+    case 'board':
+      return '#/board';
     case 'history':
       return '#/history';
   }
@@ -55,10 +60,12 @@ export type Model = {
   readonly byId: ReadonlyMap<TaskId, TaskView>;
   readonly lists: readonly List[];
   readonly listsById: ReadonlyMap<ListId, List>;
+  readonly board: readonly BoardItem[];
 };
 
-export const buildModel = (views: readonly TaskView[], lists: readonly List[]): Model => ({
+export const buildModel = (views: readonly TaskView[], lists: readonly List[], board: readonly BoardItem[]): Model => ({
   views,
+  board: [...board].sort((a, b) => a.z - b.z),
   byId: new Map(views.map((v) => [v.task.id, v])),
   lists: [...lists].sort((a, b) => a.name.localeCompare(b.name)),
   listsById: new Map(lists.map((l) => [l.id, l])),

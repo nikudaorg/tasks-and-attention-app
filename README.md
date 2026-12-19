@@ -15,6 +15,7 @@ A personal GTD-style task manager, inspired by NirvanaHQ but simpler. Self-hoste
 - **Scheduling**: plan a task for a whole day, or for a slot by adding a time. A slot lasts 30 minutes unless you add a length or an end: `tomorrow 9:30 1h`, `28.11 10:00 45min`, `fri 14-15:30`. In quick add, end the title with `@ <time>` (e.g. `Call the bank @ tomorrow 10:00`); on a task, press `d` or use the **When** field.
 - **Scheduled**: tasks whose time is more than 24 hours away, soonest first. Each moves to Next by itself 24 hours before it starts. Blocked and waiting tasks stay on their own pages whatever their time.
 - **Focus** (the home page): a highlighted card for whatever is scheduled right now, with time left, then **earlier** tasks whose time has passed (each asks “Did you do it?”, with Yes or Not yet to pick another time), tasks planned for **today** at no particular time, the rest of today, waiting tasks that ask whether you are **still waiting**, and **starred** tasks. When nothing is running it says so and shows what's up next.
+- **Board**: an endless canvas, like Excalidraw, where tasks are rectangles you place, move and resize, next to your own text and drawings. A finished task stays on the board crossed out; take it off with its `×`, or take them all off with **Remove all finished**. Taking off an unfinished task asks first. Only the card goes; the task stays in its lists. Add tasks right on the board (double-click, or `n`): they go where **New tasks go to** says (Next, Focus, Later or Maybe, and a list), and `@ <time>` schedules them as in quick add. While you drag a task in any list, a small board shows up in the top right corner; move onto it and it grows to almost the whole screen, so you can drop the task exactly where you want it. Move back off it and it shrinks again. The board's view (where you are and how close) is kept per device, so it survives a reload. Board changes are in History and can be undone like any other.
 - **History**: every change from the UI or an agent, with a diff. "Restore to here" puts everything back as it was right after that change. The restore is recorded as a new change, so nothing is erased and you can undo the restore the same way. Agents can't see or use history.
 
 ## Keyboard shortcuts
@@ -25,6 +26,7 @@ Press `?` in the app for the full list. With the mouse, clicking outside an open
 |---|---|
 | `n` | New task |
 | `g` then `f` / `n` / `l` / `w` / `b` / `s` / `m` / `d` / `a`, or `1`–`9` | Go to Focus / Next / Later / Waiting / Blocked / Scheduled / Maybe / Done / Archive |
+| `g` then `o`, or `0` | Go to the Board |
 | `g` then `h` | Go to History |
 | `Ctrl/⌘ Z` | Undo the last change. Press again to keep going back; each undo is recorded in History. |
 | `j` `k` or `↓` `↑` | Move the selection. It is the keyboard's cursor: the keys below act on the selected task. Clicking elsewhere clears it. |
@@ -46,6 +48,8 @@ Press `?` in the app for the full list. With the mouse, clicking outside an open
 | `#` / `Delete` | Delete (asks to confirm) |
 | `Esc` | Close the task, then clear the selection |
 | `Ctrl/⌘ Enter` | Save and close, from inside a field |
+
+On the Board, `v` selects and moves, `h` (or holding Space, or scrolling) moves around, `n` adds a task where the pointer is, `t` writes text, `p` draws, `e` erases drawings and text, `Enter` opens the selected task, `x` marks the selected tasks done, `Delete` takes the selection off the board, `Ctrl/⌘ A` selects everything, `Shift 1` shows everything and `Ctrl/⌘` + scroll (or a pinch) zooms. Drag on empty space to select several things; on touch, one finger moves the board and two zoom it.
 
 Shortcuts pause while you type in a field. The keymap lives in `src/web/shortcuts.ts`, and both the key handler and the `?` overlay read it.
 

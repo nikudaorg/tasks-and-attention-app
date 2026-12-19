@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 
 /** Things that float over the page: pressing them isn't leaving what is under them. */
-const FLOATING = '.toast, .overlay, .drop-tray';
+const FLOATING = '.toast, .overlay, .drop-tray, .board-drop';
 
 /**
  * Calls `onOutside` after a click that began outside of `isInside`. It runs once the click has done its own work,

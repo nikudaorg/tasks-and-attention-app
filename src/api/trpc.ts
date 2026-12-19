@@ -1,5 +1,12 @@
 import { initTRPC, TRPCError } from '@trpc/server';
 import {
+  addBoardItemInput,
+  boardItemIdsInput,
+  createBoardTaskInput,
+  editBoardTextInput,
+  moveBoardItemsInput,
+  placeTaskInput,
+  resizeCardInput,
   addNextStepInput,
   completeThenAddInput,
   changePageInput,
@@ -28,7 +35,7 @@ const unwrap = <V>(outcome: Outcome<V>): V => {
 /** The web UI's API. Every change it makes is recorded with source `ui`. */
 export const createAppRouter = (service: Service) =>
   t.router({
-    state: t.procedure.query(() => ({ tasks: service.tasks(), lists: service.lists() })),
+    state: t.procedure.query(() => ({ tasks: service.tasks(), lists: service.lists(), board: service.board() })),
     history: t.procedure.input(changePageInput).query(({ input }) => service.history(input)),
 
     createTask: t.procedure.input(createTaskInput).mutation(({ input }) => unwrap(toOutcome(service.createTask(ui, input)))),
@@ -47,6 +54,15 @@ export const createAppRouter = (service: Service) =>
     createList: t.procedure.input(createListInput).mutation(({ input }) => unwrap(toOutcome(service.createList(ui, input)))),
     updateList: t.procedure.input(updateListInput).mutation(({ input }) => unwrap(toOutcome(service.updateList(ui, input)))),
     deleteList: t.procedure.input(listIdInput).mutation(({ input }) => unwrap(toOutcome(service.deleteList(ui, input.id)))),
+
+    placeTask: t.procedure.input(placeTaskInput).mutation(({ input }) => unwrap(toOutcome(service.placeTask(ui, input)))),
+    createBoardTask: t.procedure.input(createBoardTaskInput).mutation(({ input }) => unwrap(toOutcome(service.createBoardTask(ui, input)))),
+    addBoardItem: t.procedure.input(addBoardItemInput).mutation(({ input }) => unwrap(toOutcome(service.addBoardItem(ui, input)))),
+    moveBoardItems: t.procedure.input(moveBoardItemsInput).mutation(({ input }) => unwrap(toOutcome(service.moveBoardItems(ui, input)))),
+    resizeCard: t.procedure.input(resizeCardInput).mutation(({ input }) => unwrap(toOutcome(service.resizeCard(ui, input)))),
+    editBoardText: t.procedure.input(editBoardTextInput).mutation(({ input }) => unwrap(toOutcome(service.editBoardText(ui, input)))),
+    removeBoardItems: t.procedure.input(boardItemIdsInput).mutation(({ input }) => unwrap(toOutcome(service.removeBoardItems(ui, input)))),
+    removeFinishedFromBoard: t.procedure.mutation(() => unwrap(toOutcome(service.removeFinishedFromBoard(ui)))),
 
     restore: t.procedure.input(restoreInput).mutation(({ input }) => unwrap(toOutcome(service.restore(input)))),
     undo: t.procedure.mutation(() => unwrap(toOutcome(service.undo()))),

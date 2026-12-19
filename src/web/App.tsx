@@ -10,10 +10,11 @@ import { ListDragging } from './dragging.tsx';
 import { HistoryView } from './HistoryView.tsx';
 import { buildModel, doneWithinDay, inViewOf, routeHref, useRoute, type Route } from './model.ts';
 import { Sidebar } from './Sidebar.tsx';
+import { BoardPage, type BoardKeys } from './BoardPage.tsx';
 import { QUICK_ADD_ID, TaskPage, type Expanded } from './TaskPage.tsx';
 import type { EditorIntent } from './TaskEditor.tsx';
 import { ShortcutHelp } from './ShortcutHelp.tsx';
-import { useShortcuts } from './shortcuts.ts';
+import { shortcuts, useShortcuts, type ShortcutId } from './shortcuts.ts';
 import { useClickOutside } from './clickOutside.ts';
 import { UnblockedProvider, useUnblocked } from './unblocked.ts';
 import type { TaskView } from '../service/index.ts';
@@ -86,6 +87,7 @@ const visibleOn = (route: Route, view: TaskView, clock: ViewClock): boolean => {
       return view.task.listId === route.id;
     case 'view':
       return inViewOf(route.view, clock)(view) || (route.view === 'next' && doneWithinDay(view, clock.now));
+    case 'board':
     case 'history':
       return false;
   }
@@ -100,12 +102,13 @@ const Workspace = () => {
   const actions = useActions();
   const toast = useToast();
   const state = useQuery(trpc.state.queryOptions());
-  const model = useMemo(() => (state.data === undefined ? null : buildModel(state.data.tasks, state.data.lists)), [state.data]);
+  const model = useMemo(() => (state.data === undefined ? null : buildModel(state.data.tasks, state.data.lists, state.data.board)), [state.data]);
   const [expanded, setExpanded] = useState<Expanded | null>(null);
   const [selectedId, setSelectedId] = useState<TaskId | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const nonce = useRef(0);
+  const boardKeys = useRef<BoardKeys>({});
   const lastIndex = useRef(0);
   /** A task we are navigating to; it is not on screen until the route changes. */
   const jumpingTo = useRef<TaskId | null>(null);
@@ -218,6 +221,13 @@ const Workspace = () => {
     );
   };
 
+  /** On the board, the follow-up gets a card under the finished one instead of a trip to Next. */
+  const doneThenOnBoard = ({ task, status }: TaskView, placed: (added: TaskId) => void) => {
+    if (isSettled(status.kind)) return toast('info', 'This task is already done or archived.');
+    if (actions.completeThenAdd.isPending) return;
+    actions.completeThenAdd.mutate({ id: task.id, title: followUpTitle(task.title) }, { onSuccess: (added) => placed(added.id) });
+  };
+
   const selected = (): TaskView | undefined =>
     selectedId !== null && visibleTaskIds().includes(selectedId) ? model?.byId.get(selectedId) : undefined;
 
@@ -256,13 +266,35 @@ const Workspace = () => {
     else setSelectedId(null);
   };
 
+  const everywhere = {
+    help: () => setHelpOpen(true),
+    undo: () => actions.undo.mutate(),
+    goFocus: go({ kind: 'view', view: 'focus' }),
+    goNext: go({ kind: 'view', view: 'next' }),
+    goLater: go({ kind: 'view', view: 'later' }),
+    goWaiting: go({ kind: 'view', view: 'waiting' }),
+    goBlocked: go({ kind: 'view', view: 'blocked' }),
+    goScheduled: go({ kind: 'view', view: 'scheduled' }),
+    goMaybe: go({ kind: 'view', view: 'maybe' }),
+    goDone: go({ kind: 'view', view: 'done' }),
+    goArchive: go({ kind: 'view', view: 'archive' }),
+    goBoard: go({ kind: 'board' }),
+    goHistory: go({ kind: 'history' }),
+  } satisfies Partial<Record<ShortcutId, () => void>>;
+
+  /** The board owns its keys; they are looked up when pressed, since the board sets them as it renders. */
+  const onBoard = Object.fromEntries(
+    shortcuts.filter((s) => s.group === 'Board').map((s) => [s.id, () => boardKeys.current[s.id]?.()]),
+  ) as Partial<Record<ShortcutId, () => void>>;
+
   useShortcuts(
     helpOpen
       ? { help: () => setHelpOpen(false), close }
-      : {
-          help: () => setHelpOpen(true),
+      : route.kind === 'board'
+        ? { ...everywhere, ...onBoard }
+        : {
+          ...everywhere,
           newTask,
-          undo: () => actions.undo.mutate(),
           goFocus: go({ kind: 'view', view: 'focus' }),
           goNext: go({ kind: 'view', view: 'next' }),
           goLater: go({ kind: 'view', view: 'later' }),
@@ -272,7 +304,6 @@ const Workspace = () => {
           goMaybe: go({ kind: 'view', view: 'maybe' }),
           goDone: go({ kind: 'view', view: 'done' }),
           goArchive: go({ kind: 'view', view: 'archive' }),
-          goHistory: go({ kind: 'history' }),
           down: move(1),
           up: move(-1),
           close,
@@ -320,7 +351,10 @@ const Workspace = () => {
       <div className={`shell${menuOpen ? ' menu-open' : ''}`}>
         <Sidebar route={route} model={model} onNavigate={() => setMenuOpen(false)} onLogout={session.signOut} onShowHelp={() => setHelpOpen(true)} />
         {menuOpen && <div className="scrim" onClick={() => setMenuOpen(false)} />}
-        <main className="main">
+        <main className={`main${route.kind === 'board' ? ' is-board' : ''}`}>
+          {route.kind === 'board' ? (
+            <BoardPage model={model} keys={boardKeys} onMenu={() => setMenuOpen(true)} onDoneThen={doneThenOnBoard} onOpenTask={openTask} />
+          ) : (
           <div className="main-inner">
             <button type="button" className="icon-button menu-toggle" aria-label="Open menu" onClick={() => setMenuOpen(true)} style={{ marginBottom: 8 }}>
               <Menu size={18} />
@@ -344,6 +378,7 @@ const Workspace = () => {
               </UnblockedProvider>
             )}
           </div>
+          )}
         </main>
         {helpOpen && <ShortcutHelp onClose={() => setHelpOpen(false)} />}
       </div>

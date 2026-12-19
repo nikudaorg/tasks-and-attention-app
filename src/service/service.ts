@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { z } from 'zod';
 import {
   after,
+  CARD_DEFAULT,
+  cardIdOf,
   deriveStatus,
   dependentsOf,
   diffSnapshots,
@@ -10,6 +12,8 @@ import {
   systemTimeZone,
   toTimestamp,
   wouldCycle,
+  type BoardItem,
+  type BoardItemId,
   type ChangeSource,
   type List,
   type ListId,
@@ -24,6 +28,13 @@ import {
 } from '../domain/index.ts';
 import type { Draft, Step, Store } from '../store/index.ts';
 import type {
+  addBoardItemInput,
+  boardItemIdsInput,
+  createBoardTaskInput,
+  editBoardTextInput,
+  moveBoardItemsInput,
+  placeTaskInput,
+  resizeCardInput,
   addNextStepInput,
   completeThenAddInput,
   createListInput,
@@ -88,6 +99,30 @@ const describeUpdate = (draft: Draft, input: UpdateTaskInput, next: Task): strin
   return `Edited ${title}`;
 };
 
+const getItem = (draft: Draft, id: BoardItemId) => {
+  const item = draft.boardItems.get(id);
+  return item === undefined ? abort({ kind: 'boardItemNotFound', id } as const) : ({ kind: 'found', item } as const);
+};
+
+/** Above everything on the board. */
+const topZ = (draft: Draft): number => Math.max(0, ...[...draft.boardItems.values()].map((i) => i.z)) + 1;
+
+/** How the history names a board item. */
+const describeItem = (draft: Draft, item: BoardItem): string => {
+  switch (item.kind) {
+    case 'card':
+      return quote(draft.tasks.get(item.taskId)?.title ?? 'a task');
+    case 'text':
+      return quote(item.text.length > 40 ? `${item.text.slice(0, 40)}…` : item.text);
+    case 'stroke':
+      return 'a drawing';
+  }
+};
+
+/** “Moved “Call Bob” on the board” for one item, “Moved 3 things on the board” for several. */
+const describeItems = (draft: Draft, items: readonly BoardItem[]): string =>
+  items.length === 1 ? describeItem(draft, items[0] as BoardItem) : plural(items.length, 'thing');
+
 export const createService = (store: Store, clock: () => Date) => {
   const now = (): Timestamp => toTimestamp(clock());
   /** The server's own zone stands in until the UI first says where the owner is. */
@@ -151,10 +186,24 @@ export const createService = (store: Store, clock: () => Date) => {
       draft.lists.clear();
       for (const [id, task] of past.tasks) draft.tasks.set(id, task);
       for (const [id, list] of past.lists) draft.lists.set(id, list);
+      draft.boardItems.clear();
+      for (const [id, item] of past.boardItems) draft.boardItems.set(id, item);
       const changed = diffSnapshots(current, past).length;
       const summary = summarize(changed);
       return commit(summary, { changed, summary });
     });
+
+  /** Puts a task's card at (`x`, `y`), making the card if the task has none yet. */
+  const placeCard = (draft: Draft, task: Task, x: number, y: number) => {
+    const id = cardIdOf(task.id);
+    const existing = draft.boardItems.get(id);
+    const card: BoardItem =
+      existing === undefined
+        ? { id, kind: 'card', taskId: task.id, x, y, z: topZ(draft), ...CARD_DEFAULT }
+        : { ...existing, x, y, z: topZ(draft) };
+    draft.boardItems.set(id, card);
+    return { card, moved: existing !== undefined };
+  };
 
   const views = (snapshot: Snapshot): readonly TaskView[] =>
     [...snapshot.tasks.values()].map((task) => ({
@@ -321,6 +370,7 @@ export const createService = (store: Store, clock: () => Date) => {
     deleteTask: (source: ChangeSource, id: TaskId) =>
       editTask(source, id, (draft, task) => {
         draft.tasks.delete(id);
+        draft.boardItems.delete(cardIdOf(id));
         for (const dependentId of dependentsOf(id, draft.tasks)) {
           const dependent = draft.tasks.get(dependentId) as Task;
           put(draft, dependent, { blockedBy: dependent.blockedBy.filter((b) => b !== id) });
@@ -360,6 +410,95 @@ export const createService = (store: Store, clock: () => Date) => {
           put(draft, task, { listId: null });
         }
         return commit(`Deleted list ${quote(found.list.name)}`, found.list);
+      }),
+
+    // ---- board ----
+
+    board: (): readonly BoardItem[] => [...store.snapshot().boardItems.values()],
+
+    /** Puts a task on the board at (`x`, `y`), or moves it there if it is already on it. */
+    placeTask: (source: ChangeSource, input: z.infer<typeof placeTaskInput>) =>
+      store.transact(source, (draft) => {
+        const found = getTask(draft, input.taskId);
+        if (found.kind === 'abort') return found;
+        const { card, moved } = placeCard(draft, found.task, input.x, input.y);
+        return commit(`${moved ? 'Moved' : 'Put'} ${quote(found.task.title)} on the board`, card);
+      }),
+
+    /** Creates a task right on the board, as one change. */
+    createBoardTask: (source: ChangeSource, input: z.infer<typeof createBoardTaskInput>) =>
+      store.transact(source, (draft) => {
+        const inserted = insertTask(draft, input.task);
+        if (inserted.kind === 'abort') return inserted;
+        placeCard(draft, inserted.task, input.x, input.y);
+        return commit(`Created ${quote(inserted.task.title)} on the board`, inserted.task);
+      }),
+
+    addBoardItem: (source: ChangeSource, input: z.infer<typeof addBoardItemInput>) =>
+      store.transact(source, (draft) => {
+        if (draft.boardItems.has(input.id)) return abort({ kind: 'boardItemExists', id: input.id } as const);
+        const item: BoardItem = { ...input, z: topZ(draft) };
+        draft.boardItems.set(item.id, item);
+        return commit(item.kind === 'stroke' ? 'Drew on the board' : `Wrote ${describeItem(draft, item)} on the board`, item);
+      }),
+
+    moveBoardItems: (source: ChangeSource, input: z.infer<typeof moveBoardItemsInput>) =>
+      store.transact(source, (draft) => {
+        const moved: BoardItem[] = [];
+        for (const { id, x, y } of input.moves) {
+          const found = getItem(draft, id);
+          if (found.kind === 'abort') return found;
+          const item = { ...found.item, x, y };
+          draft.boardItems.set(id, item);
+          moved.push(item);
+        }
+        return commit(`Moved ${describeItems(draft, moved)} on the board`, moved);
+      }),
+
+    resizeCard: (source: ChangeSource, input: z.infer<typeof resizeCardInput>) =>
+      store.transact(source, (draft) => {
+        const found = getItem(draft, input.id);
+        if (found.kind === 'abort') return found;
+        if (found.item.kind !== 'card') return abort({ kind: 'notACard', id: input.id } as const);
+        const card: BoardItem = { ...found.item, w: input.w, h: input.h };
+        draft.boardItems.set(card.id, card);
+        return commit(`Resized ${describeItem(draft, card)} on the board`, card);
+      }),
+
+    editBoardText: (source: ChangeSource, input: z.infer<typeof editBoardTextInput>) =>
+      store.transact(source, (draft) => {
+        const found = getItem(draft, input.id);
+        if (found.kind === 'abort') return found;
+        if (found.item.kind !== 'text') return abort({ kind: 'notText', id: input.id } as const);
+        const item: BoardItem = { ...found.item, text: input.text, size: input.size, color: input.color };
+        draft.boardItems.set(item.id, item);
+        return commit(`Changed the text ${describeItem(draft, item)} on the board`, item);
+      }),
+
+    /** Takes items off the board. Tasks stay where they are; only their cards go. */
+    removeBoardItems: (source: ChangeSource, input: z.infer<typeof boardItemIdsInput>) =>
+      store.transact(source, (draft) => {
+        const removed: BoardItem[] = [];
+        for (const id of new Set(input.ids)) {
+          const found = getItem(draft, id);
+          if (found.kind === 'abort') return found;
+          removed.push(found.item);
+        }
+        const summary = `Took ${describeItems(draft, removed)} off the board`;
+        for (const item of removed) draft.boardItems.delete(item.id);
+        return commit(summary, removed.length);
+      }),
+
+    /** Takes the cards of finished tasks (done or archived) off the board. */
+    removeFinishedFromBoard: (source: ChangeSource) =>
+      store.transact(source, (draft) => {
+        const finished = [...draft.boardItems.values()].filter((item) => {
+          if (item.kind !== 'card') return false;
+          const task = draft.tasks.get(item.taskId);
+          return task !== undefined && isSettled(task.state.kind);
+        });
+        for (const item of finished) draft.boardItems.delete(item.id);
+        return commit(`Cleared ${plural(finished.length, 'finished task')} off the board`, finished.length);
       }),
 
     // ---- history ----

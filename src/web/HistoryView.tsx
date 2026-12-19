@@ -1,7 +1,7 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, History, RotateCcw } from 'lucide-react';
 import { Fragment, useState } from 'react';
-import { describeInterval, type Change, type EntityDiff, type List, type Task } from '../domain/index.ts';
+import { describeInterval, type BoardItem, type Change, type EntityDiff, type Task } from '../domain/index.ts';
 import { useActions } from './actions.tsx';
 import { trpc } from './client.ts';
 import { dateTime, dayHeading, timeOfDay } from './format.ts';
@@ -65,31 +65,74 @@ const taskLines = (before: Task, after: Task, model: Model, listName: (id: Task[
   return lines;
 };
 
+type DiffLine = { readonly what: string; readonly before: string | null; readonly after: string | null };
+
+/** How a board item reads in the history. */
+const boardItemName = (item: BoardItem, model: Model): string => {
+  switch (item.kind) {
+    case 'card':
+      return `Card: ${model.byId.get(item.taskId)?.task.title ?? 'a deleted task'}`;
+    case 'text':
+      return `Text: ${item.text}`;
+    case 'stroke':
+      return 'Drawing';
+  }
+};
+
+const boardLines = (before: BoardItem, after: BoardItem): DiffLine[] => [
+  ...(before.x !== after.x || before.y !== after.y ? [{ what: 'Place', before: 'Moved', after: null }] : []),
+  ...(before.kind === 'card' && after.kind === 'card' && (before.w !== after.w || before.h !== after.h)
+    ? [{ what: 'Size', before: `${Math.round(before.w)}×${Math.round(before.h)}`, after: `${Math.round(after.w)}×${Math.round(after.h)}` }]
+    : []),
+  ...(before.kind === 'text' && after.kind === 'text' && before.text !== after.text ? [{ what: 'Text', before: before.text, after: after.text }] : []),
+];
+
+/** One entity's change: what it was called, and the lines that changed. */
+const diffParts = (diff: EntityDiff, model: Model, listName: (id: Task['listId']) => string) => {
+  switch (diff.entity) {
+    case 'task':
+      return {
+        entity: 'Task',
+        name: (diff.after ?? diff.before)?.title ?? '',
+        lines: diff.before !== null && diff.after !== null ? taskLines(diff.before, diff.after, model, listName) : [],
+      };
+    case 'list': {
+      const { before, after } = diff;
+      return {
+        entity: 'List',
+        name: (after ?? before)?.name ?? '',
+        lines:
+          before !== null && after !== null
+            ? [
+                ...(before.name !== after.name ? [{ what: 'List name', before: before.name, after: after.name }] : []),
+                ...(before.color !== after.color ? [{ what: 'List colour', before: before.color, after: after.color }] : []),
+              ]
+            : [],
+      };
+    }
+    case 'boardItem': {
+      const item = diff.after ?? diff.before;
+      return {
+        entity: 'Board',
+        name: item === null ? '' : boardItemName(item, model),
+        lines: diff.before !== null && diff.after !== null ? boardLines(diff.before, diff.after) : [],
+      };
+    }
+  }
+};
+
 const DiffDetail = ({ diff, model }: { diff: EntityDiff; model: Model }) => {
   const listName = (id: Task['listId']) => (id === null ? 'No list' : (model.listsById.get(id)?.name ?? 'deleted list'));
-  const entity = diff.entity === 'task' ? 'Task' : 'List';
-  const name = (e: Task | List) => ('title' in e ? e.title : e.name);
-  if (diff.before === null && diff.after !== null) {
-    return <div className="diff-line"><span className="what">{entity} added</span><span className="diff-new">{name(diff.after)}</span></div>;
+  const { entity, name, lines } = diffParts(diff, model, listName);
+  if (diff.before === null) {
+    return <div className="diff-line"><span className="what">{entity} added</span><span className="diff-new">{name}</span></div>;
   }
-  if (diff.after === null && diff.before !== null) {
-    return <div className="diff-line"><span className="what">{entity} removed</span><span className="diff-old">{name(diff.before)}</span></div>;
+  if (diff.after === null) {
+    return <div className="diff-line"><span className="what">{entity} removed</span><span className="diff-old">{name}</span></div>;
   }
-  if (diff.before === null || diff.after === null) return null;
-  const lines =
-    diff.entity === 'task'
-      ? taskLines(diff.before as Task, diff.after as Task, model, listName)
-      : [
-          ...((diff.before as List).name !== (diff.after as List).name
-            ? [{ what: 'List name', before: (diff.before as List).name, after: (diff.after as List).name }]
-            : []),
-          ...((diff.before as List).color !== (diff.after as List).color
-            ? [{ what: 'List colour', before: (diff.before as List).color, after: (diff.after as List).color }]
-            : []),
-        ];
   return (
     <>
-      <div className="diff-line"><span className="what">{entity}</span><strong>{name(diff.after)}</strong></div>
+      <div className="diff-line"><span className="what">{entity}</span><strong>{name}</strong></div>
       {lines.map((l) => (
         <div className="diff-line" key={l.what}>
           <span className="what">{l.what}</span>

@@ -2,6 +2,7 @@ import { Archive, ArrowRightCircle, Bell, CalendarClock, CircleCheck, CircleElli
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { DEFAULT_AGAIN, formatInterval, isActive, isFarOff, listColors, scheduleStart, type List, type ListId, type TaskId, type TaskViewName } from '../domain/index.ts';
 import { formatSchedule, parseMoment, parseWhen } from './when.ts';
+import { destinationFields, splitSchedule, type Put } from './destination.ts';
 import type { TaskView } from '../service/index.ts';
 import { useActions, useToast } from './actions.tsx';
 import { dayHeading, plural } from './format.ts';
@@ -65,7 +66,7 @@ const emptyCopy: Record<TaskViewName | 'list', { title: string; body: string }> 
   list: { title: 'This list is empty', body: 'Add a task above. It will show up in Next too.' },
 };
 
-const sectionsFor = (route: Exclude<Route, { kind: 'history' }>, model: Model, clock: Clock): readonly Section[] => {
+const sectionsFor = (route: Exclude<Route, { kind: 'history' | 'board' }>, model: Model, clock: Clock): readonly Section[] => {
   const all = model.views;
   if (route.kind === 'list') {
     const inList = all.filter((v) => v.task.listId === route.id);
@@ -152,15 +153,9 @@ const REMIND_INPUT_ID = 'quick-add-remind';
 const AGAIN_INPUT_ID = 'quick-add-again';
 
 type QuickAddMode =
-  | { readonly kind: 'plain'; readonly placeholder: string; readonly listId: ListId | null; readonly put: 'next' | 'focus' | 'later' }
+  | { readonly kind: 'plain'; readonly placeholder: string; readonly listId: ListId | null; readonly put: Exclude<Put, 'maybe'> }
   | { readonly kind: 'waiting' }
   | { readonly kind: 'maybe' };
-
-/** "Call the bank @ tomorrow 10:00" → the title and the typed time after the last " @ ". */
-const splitSchedule = (text: string): { readonly title: string; readonly when: string | null } => {
-  const at = text.lastIndexOf(' @');
-  return at === -1 ? { title: text, when: null } : { title: text.slice(0, at), when: text.slice(at + 2) };
-};
 
 const QuickAdd = ({ mode }: { mode: QuickAddMode }) => {
   const actions = useActions();
@@ -201,13 +196,7 @@ const QuickAdd = ({ mode }: { mode: QuickAddMode }) => {
       actions.createTask.mutate({ title: t, maybe: { remindAt: remind.kind === 'valid' ? remind.moment : null } });
       setRemindText(initialRemindText);
     } else {
-      actions.createTask.mutate({
-        title: t,
-        ...(mode.listId === null ? {} : { listId: mode.listId }),
-        // A scheduled task shows up by its time; only unscheduled ones need the star, or go to Later.
-        ...(when.kind === 'valid' || mode.put === 'next' ? {} : mode.put === 'focus' ? { focused: true } : { later: true }),
-        ...schedule,
-      });
+      actions.createTask.mutate({ title: t, ...destinationFields(mode.put, mode.listId, when.kind === 'valid' ? when.schedule : null) });
       // This page doesn't show it yet, so say where it went.
       if (mode.listId === null && when.kind === 'valid') {
         const far = isFarOff(when.schedule, clock.view.now, clock.view.zone);
@@ -403,7 +392,7 @@ export const TaskPage = ({
   onLeave,
   onOpenTask,
 }: {
-  route: Exclude<Route, { kind: 'history' }>;
+  route: Exclude<Route, { kind: 'history' | 'board' }>;
   model: Model;
   expanded: Expanded | null;
   selectedId: TaskId | null;
