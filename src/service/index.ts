@@ -17,7 +17,8 @@ export {
   createBoardTaskInput,
   addBoardItemInput,
   moveBoardItemsInput,
-  resizeCardInput,
+  pasteBoardItemsInput,
+  resizeBoardItemInput,
   editBoardTextInput,
   boardItemIdsInput,
 } from './inputs.ts';

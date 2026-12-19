@@ -76,14 +76,23 @@ const boardItemName = (item: BoardItem, model: Model): string => {
       return `Text: ${item.text}`;
     case 'stroke':
       return 'Drawing';
+    case 'shape':
+      return `${item.shape[0]?.toUpperCase() ?? ''}${item.shape.slice(1)}`;
   }
+};
+
+/** Cards and shapes have a size. */
+const sizeText = (item: BoardItem): string | null =>
+  item.kind === 'card' || item.kind === 'shape' ? `${Math.round(Math.abs(item.w))}×${Math.round(Math.abs(item.h))}` : null;
+
+const sizeLine = (before: BoardItem, after: BoardItem): DiffLine[] => {
+  const [b, a] = [sizeText(before), sizeText(after)];
+  return b !== null && a !== null && b !== a ? [{ what: 'Size', before: b, after: a }] : [];
 };
 
 const boardLines = (before: BoardItem, after: BoardItem): DiffLine[] => [
   ...(before.x !== after.x || before.y !== after.y ? [{ what: 'Place', before: 'Moved', after: null }] : []),
-  ...(before.kind === 'card' && after.kind === 'card' && (before.w !== after.w || before.h !== after.h)
-    ? [{ what: 'Size', before: `${Math.round(before.w)}×${Math.round(before.h)}`, after: `${Math.round(after.w)}×${Math.round(after.h)}` }]
-    : []),
+  ...sizeLine(before, after),
   ...(before.kind === 'text' && after.kind === 'text' && before.text !== after.text ? [{ what: 'Text', before: before.text, after: after.text }] : []),
 ];
 

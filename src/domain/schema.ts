@@ -85,6 +85,9 @@ export type InkColor = z.infer<typeof inkColorSchema>;
 
 export const textSizes = ['s', 'm', 'l'] as const;
 
+export const shapeKinds = ['rectangle', 'diamond', 'ellipse', 'arrow', 'line'] as const;
+export type ShapeKind = (typeof shapeKinds)[number];
+
 export const CARD_DEFAULT = { w: 240, h: 112 } as const;
 export const cardWidthSchema = z.number().min(120).max(1200);
 export const cardHeightSchema = z.number().min(56).max(1200);
@@ -107,6 +110,20 @@ export const boardItemSchema = z.discriminatedUnion('kind', [
       .refine((p) => p.length % 2 === 0, 'Points come in x, y pairs.'),
     color: inkColorSchema,
     width: z.number().min(1).max(40),
+  }),
+  /**
+   * A drawn shape from (`x`, `y`) to (`x` + `w`, `y` + `h`). Lines and arrows keep their direction, so `w` and `h`
+   * can be negative; the other shapes are stored from their top left corner. `filled`: tinted inside.
+   */
+  z.object({
+    ...placed,
+    kind: z.literal('shape'),
+    shape: z.enum(shapeKinds),
+    w: coordinateSchema,
+    h: coordinateSchema,
+    color: inkColorSchema,
+    width: z.number().min(1).max(40),
+    filled: z.boolean(),
   }),
 ]);
 export type BoardItem = Readonly<z.infer<typeof boardItemSchema>>;

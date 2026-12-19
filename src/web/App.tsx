@@ -284,7 +284,7 @@ const Workspace = () => {
 
   /** The board owns its keys; they are looked up when pressed, since the board sets them as it renders. */
   const onBoard = Object.fromEntries(
-    shortcuts.filter((s) => s.group === 'Board').map((s) => [s.id, () => boardKeys.current[s.id]?.()]),
+    shortcuts.filter((s) => s.group === 'Board' && !('browser' in s)).map((s) => [s.id, () => boardKeys.current[s.id]?.()]),
   ) as Partial<Record<ShortcutId, () => void>>;
 
   useShortcuts(

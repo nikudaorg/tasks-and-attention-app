@@ -1,6 +1,8 @@
 import { Maximize2, Star, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { homeView, isSettled, type BoardItem, type BoardItemId, type Card } from '../domain/index.ts';
+
+type Shape = Extract<BoardItem, { kind: 'shape' }>;
 import type { TaskView } from '../service/index.ts';
 import { strokePath, TEXT_PX, type Camera, type Point, type Size } from './boardView.ts';
 import type { Model } from './model.ts';
@@ -98,6 +100,46 @@ const TaskCard = ({
   );
 };
 
+/** The outline of a shape in its own coordinates, from (0, 0) to (`w`, `h`). */
+export const shapePath = ({ shape, w, h, width }: Pick<Shape, 'shape' | 'w' | 'h' | 'width'>): string => {
+  switch (shape) {
+    case 'rectangle': {
+      const r = Math.min(8, Math.abs(w) / 4, Math.abs(h) / 4);
+      const [x0, y0, x1, y1] = [Math.min(0, w), Math.min(0, h), Math.max(0, w), Math.max(0, h)];
+      return `M ${x0 + r} ${y0} H ${x1 - r} Q ${x1} ${y0} ${x1} ${y0 + r} V ${y1 - r} Q ${x1} ${y1} ${x1 - r} ${y1} H ${x0 + r} Q ${x0} ${y1} ${x0} ${y1 - r} V ${y0 + r} Q ${x0} ${y0} ${x0 + r} ${y0} Z`;
+    }
+    case 'diamond':
+      return `M ${w / 2} 0 L ${w} ${h / 2} L ${w / 2} ${h} L 0 ${h / 2} Z`;
+    case 'ellipse': {
+      const [rx, ry] = [Math.abs(w) / 2, Math.abs(h) / 2];
+      return `M 0 ${h / 2} A ${rx} ${ry} 0 1 0 ${w} ${h / 2} A ${rx} ${ry} 0 1 0 0 ${h / 2} Z`;
+    }
+    case 'line':
+      return `M 0 0 L ${w} ${h}`;
+    case 'arrow': {
+      // The head grows with the line, up to a size that still reads as a head.
+      const length = Math.hypot(w, h);
+      const head = Math.min(18 + width * 2, length / 3);
+      const angle = Math.atan2(h, w);
+      const wing = (turn: number) => `${w - head * Math.cos(angle + turn)} ${h - head * Math.sin(angle + turn)}`;
+      return `M 0 0 L ${w} ${h} M ${wing(0.5)} L ${w} ${h} L ${wing(-0.5)}`;
+    }
+  }
+};
+
+const isOpen = (shape: Shape['shape']): boolean => shape === 'line' || shape === 'arrow';
+
+export const ShapeDrawing = ({ shape }: { shape: Pick<Shape, 'id' | 'shape' | 'w' | 'h' | 'width' | 'color' | 'filled'> }) => {
+  const d = shapePath(shape);
+  const filled = shape.filled && !isOpen(shape.shape);
+  return (
+    <svg className={`board-stroke c-${shape.color}`} width="1" height="1" aria-hidden="true">
+      <path className={`shape-hit${filled ? ' is-filled' : ''}`} d={d} strokeWidth={shape.width + 14} data-hit={shape.id} />
+      <path className={`stroke-line${filled ? ' is-filled' : ''}`} d={d} strokeWidth={shape.width} />
+    </svg>
+  );
+};
+
 const ItemContent = ({ item, model, interaction }: { item: BoardItem; model: Model; interaction: BoardInteraction | null }) => {
   switch (item.kind) {
     case 'card': {
@@ -112,6 +154,10 @@ const ItemContent = ({ item, model, interaction }: { item: BoardItem; model: Mod
           {item.text}
         </div>
       );
+    case 'shape': {
+      const size = interaction?.resizing?.id === item.id ? interaction.resizing : item;
+      return <ShapeDrawing shape={{ ...item, w: size.w, h: size.h }} />;
+    }
     case 'stroke': {
       const d = strokePath(item.points);
       return (
@@ -157,17 +203,25 @@ export const BoardWorld = ({
           key={item.id}
           className={`board-item is-${item.kind}${selected ? ' is-selected' : ''}`}
           data-item-id={item.id}
-          data-hit={item.kind === 'stroke' ? undefined : item.id}
+          data-hit={item.kind === 'stroke' || item.kind === 'shape' ? undefined : item.id}
           style={{ left: item.x + by.x, top: item.y + by.y, zIndex: item.z }}
         >
           <ItemContent item={item} model={model} interaction={interaction} />
-          {selected && item.kind === 'card' && interaction?.selected.size === 1 && <span className="resize-handle" data-resize={item.id} />}
+          {selected && interaction?.selected.size === 1 && (item.kind === 'card' || item.kind === 'shape') && (
+            <ResizeHandle item={item} resizing={interaction.resizing} />
+          )}
         </div>
       );
     })}
     {children}
   </div>
 );
+
+/** Cards grow from their bottom right corner; a shape from its far corner, which for a line is where it ends. */
+const ResizeHandle = ({ item, resizing }: { item: Card | Shape; resizing: BoardInteraction['resizing'] }) => {
+  const size = resizing?.id === item.id ? resizing : item;
+  return <span className="resize-handle" data-resize={item.id} style={item.kind === 'shape' ? { left: size.w - 6, top: size.h - 6 } : undefined} />;
+};
 
 /** The dotted paper under the board, moving and scaling with it. */
 export const paperStyle = (camera: Camera, size: Size): React.CSSProperties => {

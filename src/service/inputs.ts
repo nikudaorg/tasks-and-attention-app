@@ -2,8 +2,6 @@ import { z } from 'zod';
 import {
   boardItemIdSchema,
   boardItemSchema,
-  cardHeightSchema,
-  cardWidthSchema,
   DEFAULT_AGAIN,
   daySchema,
   intervalSchema,
@@ -128,7 +126,7 @@ export const changePageInput = z.object({
   limit: z.number().int().min(1).max(200),
 });
 
-const [, textItem, strokeItem] = boardItemSchema.options;
+const [, textItem, strokeItem, shapeItem] = boardItemSchema.options;
 const point = { x: textItem.shape.x, y: textItem.shape.y };
 
 export const placeTaskInput = z.object({
@@ -142,13 +140,29 @@ export const createBoardTaskInput = z.object({
 });
 
 /** Text and drawings get their id from whoever makes them, so they can be shown before the server answers. */
-export const addBoardItemInput = z.discriminatedUnion('kind', [textItem.omit({ z: true }), strokeItem.omit({ z: true })]);
+export const addBoardItemInput = z.discriminatedUnion('kind', [textItem.omit({ z: true }), strokeItem.omit({ z: true }), shapeItem.omit({ z: true })]);
+
+const [cardItem] = boardItemSchema.options;
+
+/**
+ * What was copied, at the places to paste it. A card brings its task back if the task has no card now,
+ * and otherwise makes a copy of the task.
+ */
+export const pasteBoardItemsInput = z.object({
+  items: z
+    .array(
+      z.discriminatedUnion('kind', [cardItem.omit({ id: true, z: true }), textItem.omit({ z: true }), strokeItem.omit({ z: true }), shapeItem.omit({ z: true })]),
+    )
+    .min(1)
+    .max(5000),
+});
 
 export const moveBoardItemsInput = z.object({
   moves: z.array(z.object({ id: boardItemIdSchema, ...point })).min(1).max(5000),
 });
 
-export const resizeCardInput = z.object({ id: boardItemIdSchema, w: cardWidthSchema, h: cardHeightSchema });
+/** A card's or a shape's new size. Each kind keeps its own limits; a line's size is where it ends. */
+export const resizeBoardItemInput = z.object({ id: boardItemIdSchema, w: shapeItem.shape.w, h: shapeItem.shape.h });
 
 export const editBoardTextInput = z.object({
   id: boardItemIdSchema,

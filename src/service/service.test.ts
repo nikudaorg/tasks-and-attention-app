@@ -350,3 +350,20 @@ test('undo brings back what was taken off the board', () => {
   service.undo();
   assert.equal(service.board().length, 1);
 });
+
+test('pasting a card copies its task when the task is still on the board, and brings it back when it is not', () => {
+  const { service } = setup();
+  const task = created(service.createTask(ui, { title: 'Sketch', focused: true }));
+  service.placeTask(ui, { taskId: task.id, x: 0, y: 0 });
+  const card = { kind: 'card', taskId: task.id, x: 50, y: 50, w: 240, h: 112 } as const;
+  service.pasteBoardItems(ui, { items: [card] });
+  const titles = service.tasks().filter((v) => v.task.title === 'Sketch');
+  assert.equal(titles.length, 2);
+  assert.ok(titles.every((v) => v.task.focused));
+  assert.equal(service.board().length, 2);
+  // Cut: the original card is gone, so pasting brings the same task back instead of a copy.
+  service.removeBoardItems(ui, { ids: [`card:${task.id}` as never] });
+  service.pasteBoardItems(ui, { items: [card] });
+  assert.equal(service.tasks().filter((v) => v.task.title === 'Sketch').length, 2);
+  assert.equal(service.board().length, 2);
+});

@@ -1,26 +1,30 @@
-import { CalendarClock, Eraser, Hand, Menu, Minus, MousePointer2, Pencil, Plus, Scan, SquarePlus, Trash2, Type } from 'lucide-react';
+import { ArrowUpRight, CalendarClock, Circle, Diamond, Eraser, Hand, Menu, Minus, MousePointer2, PaintBucket, Pencil, Plus, Scan, Slash, Square, SquarePlus, Trash2, Type } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { z } from 'zod';
 import {
   boardItemIdSchema,
+  boardItemSchema,
   CARD_DEFAULT,
   cardIdOf,
   inkColorSchema,
   inkColors,
   isSettled,
+  shapeKinds,
   TITLE_MAX,
   type BoardItem,
   type BoardItemId,
   type Card,
   type InkColor,
+  type ShapeKind,
   type TaskId,
 } from '../domain/index.ts';
 import type { TaskView } from '../service/index.ts';
 import { patchBoard, useActions } from './actions.tsx';
-import { BoardWorld, paperStyle, type BoardInteraction } from './BoardCanvas.tsx';
+import { BoardWorld, paperStyle, ShapeDrawing, type BoardInteraction } from './BoardCanvas.tsx';
 import {
   cameraStore,
   fitting,
+  itemBounds,
   storedJson,
   TEXT_PX,
   toWorld,
@@ -38,7 +42,10 @@ import { hint, type ShortcutId } from './shortcuts.ts';
 import { TaskEditor, type EditorFocus } from './TaskEditor.tsx';
 import { formatSchedule, parseWhen } from './when.ts';
 
-type Tool = 'select' | 'hand' | 'task' | 'text' | 'pen' | 'eraser';
+type Tool = 'select' | 'hand' | 'task' | 'text' | 'pen' | 'eraser' | ShapeKind;
+
+const isShapeTool = (tool: Tool): tool is ShapeKind => (shapeKinds as readonly string[]).includes(tool);
+const isBoxed = (shape: ShapeKind): boolean => shape !== 'line' && shape !== 'arrow';
 
 export type BoardKeys = Partial<Record<ShortcutId, () => void>>;
 
@@ -51,10 +58,11 @@ const prefsSchema = z.object({
   color: inkColorSchema,
   penWidth: z.number().min(1).max(40),
   textSize: textSizeSchema,
+  filled: z.boolean().default(false),
 });
 type Prefs = z.infer<typeof prefsSchema>;
 const PREFS_KEY = 'todo-app.board.prefs';
-const DEFAULT_PREFS: Prefs = { destination: { put: 'next', listId: null }, color: 'ink', penWidth: 2, textSize: 'm' };
+const DEFAULT_PREFS: Prefs = { destination: { put: 'next', listId: null }, color: 'ink', penWidth: 2, textSize: 'm', filled: false };
 
 const usePrefs = () => {
   const [prefs, setPrefs] = useState<Prefs>(() => {
@@ -80,7 +88,44 @@ type Gesture =
   | { readonly kind: 'marquee'; readonly from: Point; readonly additive: boolean }
   | { readonly kind: 'draw'; readonly points: number[] }
   | { readonly kind: 'erase'; readonly hits: Set<BoardItemId> }
-  | { readonly kind: 'resize'; readonly from: Point; readonly card: Card };
+  | { readonly kind: 'resize'; readonly from: Point; readonly item: Card | Shape }
+  | { readonly kind: 'shape'; readonly shape: ShapeKind; readonly from: Point };
+
+type Shape = Extract<BoardItem, { kind: 'shape' }>;
+type ShapeDraft = Pick<Shape, 'shape' | 'x' | 'y' | 'w' | 'h'>;
+
+/** A drawn shape from where the pointer went down to where it is. Shift keeps boxes square and lines at 45° steps. */
+const shapeBetween = (shape: ShapeKind, from: Point, to: Point, constrain: boolean): ShapeDraft => {
+  let [w, h] = [to.x - from.x, to.y - from.y];
+  if (constrain && isBoxed(shape)) {
+    const side = Math.max(Math.abs(w), Math.abs(h));
+    [w, h] = [Math.sign(w || 1) * side, Math.sign(h || 1) * side];
+  } else if (constrain) {
+    const step = Math.PI / 4;
+    const angle = Math.round(Math.atan2(h, w) / step) * step;
+    const length = Math.hypot(w, h);
+    [w, h] = [Math.cos(angle) * length, Math.sin(angle) * length];
+  }
+  return { shape, x: from.x, y: from.y, w, h };
+};
+
+/** Boxes are kept from their top left corner; lines keep their direction. */
+const settled = ({ shape, x, y, w, h }: ShapeDraft): ShapeDraft =>
+  isBoxed(shape)
+    ? { shape, x: round(Math.min(x, x + w)), y: round(Math.min(y, y + h)), w: round(Math.abs(w)), h: round(Math.abs(h)) }
+    : { shape, x: round(x), y: round(y), w: round(w), h: round(h) };
+
+/** What Copy puts on the clipboard: whole items, as stored. */
+const CLIPBOARD_TYPE = 'application/x-todo-board';
+const clipboardSchema = z.object({ items: z.array(boardItemSchema).min(1) });
+type Clipboard = z.infer<typeof clipboardSchema>;
+
+/** Text other apps get when board items are pasted into them. */
+const plainText = (items: readonly BoardItem[], model: Model): string =>
+  items
+    .flatMap((i) => (i.kind === 'card' ? [model.byId.get(i.taskId)?.task.title ?? ''] : i.kind === 'text' ? [i.text] : []))
+    .filter((t) => t !== '')
+    .join('\n');
 
 type TextDraft = {
   /** `null`: new text. */
@@ -251,6 +296,11 @@ const tools: readonly { readonly tool: Tool; readonly label: string; readonly ke
   { tool: 'hand', label: 'Move around', key: 'boardHand', icon: <Hand size={16} /> },
   { tool: 'task', label: 'New task', key: 'boardTask', icon: <SquarePlus size={16} /> },
   { tool: 'text', label: 'Text', key: 'boardText', icon: <Type size={16} /> },
+  { tool: 'rectangle', label: 'Rectangle', key: 'boardRectangle', icon: <Square size={16} /> },
+  { tool: 'diamond', label: 'Diamond', key: 'boardDiamond', icon: <Diamond size={16} /> },
+  { tool: 'ellipse', label: 'Ellipse', key: 'boardEllipse', icon: <Circle size={16} /> },
+  { tool: 'arrow', label: 'Arrow', key: 'boardArrow', icon: <ArrowUpRight size={16} /> },
+  { tool: 'line', label: 'Line', key: 'boardLine', icon: <Slash size={16} /> },
   { tool: 'pen', label: 'Draw', key: 'boardPen', icon: <Pencil size={16} /> },
   { tool: 'eraser', label: 'Eraser', key: 'boardEraser', icon: <Eraser size={16} /> },
 ];
@@ -287,6 +337,7 @@ export const BoardPage = ({
   const [resizing, setResizing] = useState<BoardInteraction['resizing']>(null);
   const [marquee, setMarquee] = useState<{ from: Point; to: Point } | null>(null);
   const [liveStroke, setLiveStroke] = useState<readonly number[] | null>(null);
+  const [liveShape, setLiveShape] = useState<ShapeDraft | null>(null);
   const [erasing, setErasing] = useState<ReadonlySet<BoardItemId>>(new Set());
   const [textDraft, setTextDraft] = useState<TextDraft | null>(null);
   const [newTaskAt, setNewTaskAt] = useState<Point | null>(null);
@@ -385,6 +436,11 @@ export const BoardPage = ({
     boardText: toolKey('text'),
     boardPen: toolKey('pen'),
     boardEraser: toolKey('eraser'),
+    boardRectangle: toolKey('rectangle'),
+    boardDiamond: toolKey('diamond'),
+    boardEllipse: toolKey('ellipse'),
+    boardArrow: toolKey('arrow'),
+    boardLine: toolKey('line'),
     boardFit: fit,
     boardSelectAll: () => setSelected(new Set(items.map((i) => i.id))),
     boardRemove: removeSelection,
@@ -409,6 +465,81 @@ export const BoardPage = ({
       else setSelected(new Set());
     },
   };
+
+  /** Pastes copied items so they sit around the pointer, or just off where they were when the pointer is elsewhere. */
+  const paste = ({ items: copied }: Clipboard) => {
+    const usable = copied.filter((i) => i.kind !== 'card' || model.byId.has(i.taskId));
+    if (usable.length === 0) return;
+    const boxes = usable.map(itemBounds);
+    const left = Math.min(...boxes.map((b) => b.x));
+    const top = Math.min(...boxes.map((b) => b.y));
+    const right = Math.max(...boxes.map((b) => b.x + b.w));
+    const bottom = Math.max(...boxes.map((b) => b.y + b.h));
+    const pointer = lastPointer.current === null ? null : world(lastPointer.current);
+    const by = pointer === null ? { x: 24, y: 24 } : { x: pointer.x - (left + right) / 2, y: pointer.y - (top + bottom) / 2 };
+    const pasted = usable.map((i) => {
+      const at = { x: round(i.x + by.x), y: round(i.y + by.y) };
+      if (i.kind === 'card') return { kind: 'card', taskId: i.taskId, w: i.w, h: i.h, ...at } as const;
+      const { z: _z, ...rest } = i;
+      return { ...rest, ...at, id: newId() };
+    });
+    const drawn = pasted.flatMap((i) => (i.kind === 'card' ? [] : [i]));
+    patchBoard((all) => [...all, ...drawn.map((i, n) => ({ ...i, z: topZ(all) + n }))]);
+    actions.pasteBoardItems.mutate({ items: pasted }, { onSuccess: (items) => setSelected(new Set(items.map((i) => i.id))) });
+  };
+
+  /** Text from elsewhere becomes text on the board, where the pointer is. */
+  const pasteText = (text: string) => {
+    const at = world(lastPointer.current ?? { x: size.width / 2, y: size.height / 2 });
+    const item = { id: newId(), kind: 'text', x: round(at.x), y: round(at.y), text: text.slice(0, 5000), size: prefs.textSize, color: prefs.color } as const;
+    patchBoard((all) => [...all, { ...item, z: topZ(all) }]);
+    actions.addBoardItem.mutate(item);
+    setSelected(new Set([item.id]));
+  };
+
+  // The board's own copy and paste, through the system clipboard. Fields and the task panel keep theirs.
+  const clipboard = useRef<{ readonly plain: string; readonly data: Clipboard } | null>(null);
+  const latest = useRef({ selected, items, model, removeItems, paste, pasteText });
+  latest.current = { selected, items, model, removeItems, paste, pasteText };
+  useEffect(() => {
+    const ownsKeys = () => {
+      const active = document.activeElement;
+      return !(active instanceof HTMLElement && active.closest('input, textarea, select, [contenteditable="true"], .board-panel') !== null);
+    };
+    const copy = (e: ClipboardEvent, cut: boolean) => {
+      const { selected, items, model, removeItems } = latest.current;
+      if (!ownsKeys() || selected.size === 0 || e.clipboardData === null) return;
+      const data: Clipboard = { items: items.filter((i) => selected.has(i.id)) };
+      const plain = plainText(data.items, model);
+      e.clipboardData.setData('text/plain', plain);
+      e.clipboardData.setData(CLIPBOARD_TYPE, JSON.stringify(data));
+      clipboard.current = { plain, data };
+      e.preventDefault();
+      // Cutting takes things off without asking: pasting brings the same tasks back.
+      if (cut) removeItems([...selected]);
+    };
+    const onCopy = (e: ClipboardEvent) => copy(e, false);
+    const onCut = (e: ClipboardEvent) => copy(e, true);
+    const onPaste = (e: ClipboardEvent) => {
+      if (!ownsKeys() || e.clipboardData === null) return;
+      const raw = e.clipboardData.getData(CLIPBOARD_TYPE);
+      const plain = e.clipboardData.getData('text/plain');
+      // Some browsers drop custom types; the plain text then tells whether it is still what this board copied.
+      const parsed = raw === '' ? null : clipboardSchema.safeParse(JSON.parse(raw));
+      const data = parsed?.success === true ? parsed.data : clipboard.current?.plain === plain ? clipboard.current.data : null;
+      e.preventDefault();
+      if (data !== null) latest.current.paste(data);
+      else if (plain.trim() !== '') latest.current.pasteText(plain.trim());
+    };
+    document.addEventListener('copy', onCopy);
+    document.addEventListener('cut', onCut);
+    document.addEventListener('paste', onPaste);
+    return () => {
+      document.removeEventListener('copy', onCopy);
+      document.removeEventListener('cut', onCut);
+      document.removeEventListener('paste', onPaste);
+    };
+  }, []);
 
   // Space held down moves the board around, whatever the tool.
   useEffect(() => {
@@ -498,6 +629,11 @@ export const BoardPage = ({
       gesture.current = { kind: 'pan', from: screen, camera: current };
       return;
     }
+    if (isShapeTool(tool)) {
+      gesture.current = { kind: 'shape', shape: tool, from: at };
+      setLiveShape({ shape: tool, x: at.x, y: at.y, w: 0, h: 0 });
+      return;
+    }
     switch (tool) {
       case 'pen':
         gesture.current = { kind: 'draw', points: [at.x, at.y] };
@@ -525,8 +661,8 @@ export const BoardPage = ({
 
     const resizeId = target instanceof HTMLElement ? target.dataset['resize'] : undefined;
     const resized = resizeId === undefined ? undefined : byId.get(resizeId as BoardItemId);
-    if (resized?.kind === 'card') {
-      gesture.current = { kind: 'resize', from: screen, card: resized };
+    if (resized?.kind === 'card' || resized?.kind === 'shape') {
+      gesture.current = { kind: 'resize', from: screen, item: resized };
       return;
     }
     const hit = itemAt(target);
@@ -588,12 +724,19 @@ export const BoardPage = ({
       case 'erase':
         eraseAt(e, g.hits);
         return;
-      case 'resize':
-        setResizing({
-          id: g.card.id,
-          w: Math.min(1200, Math.max(120, g.card.w + (screen.x - g.from.x) / zoom)),
-          h: Math.min(1200, Math.max(56, g.card.h + (screen.y - g.from.y) / zoom)),
-        });
+      case 'resize': {
+        const [w, h] = [g.item.w + (screen.x - g.from.x) / zoom, g.item.h + (screen.y - g.from.y) / zoom];
+        setResizing(
+          g.item.kind === 'card'
+            ? { id: g.item.id, w: Math.min(1200, Math.max(120, w)), h: Math.min(1200, Math.max(56, h)) }
+            : isBoxed(g.item.shape)
+              ? { id: g.item.id, w: Math.max(4, w), h: Math.max(4, h) }
+              : { id: g.item.id, w, h },
+        );
+        return;
+      }
+      case 'shape':
+        setLiveShape(shapeBetween(g.shape, g.from, world(screen), e.shiftKey));
         return;
     }
   };
@@ -662,9 +805,23 @@ export const BoardPage = ({
       case 'resize': {
         setResizing(null);
         if (resizing === null) return;
-        const { w, h } = resizing;
-        patchBoard((all) => all.map((i) => (i.id === g.card.id && i.kind === 'card' ? { ...i, w: round(w), h: round(h) } : i)));
-        actions.resizeCard.mutate({ id: g.card.id, w: round(w), h: round(h) });
+        const [w, h] = [round(resizing.w), round(resizing.h)];
+        patchBoard((all) => all.map((i) => (i.id === g.item.id && (i.kind === 'card' || i.kind === 'shape') ? { ...i, w, h } : i)));
+        actions.resizeBoardItem.mutate({ id: g.item.id, w, h });
+        return;
+      }
+      case 'shape': {
+        setLiveShape(null);
+        setTool('select');
+        const drawn = liveShape ?? { shape: g.shape, x: g.from.x, y: g.from.y, w: 0, h: 0 };
+        const tiny = Math.hypot(drawn.w, drawn.h) * cameraStore.get().zoom < 6;
+        if (tiny && !isBoxed(g.shape)) return;
+        // A click without a drag makes a box of a usual size, centred where it was clicked.
+        const shape = settled(tiny ? { shape: g.shape, x: g.from.x - 60, y: g.from.y - 40, w: 120, h: 80 } : drawn);
+        const item = { id: newId(), kind: 'shape', ...shape, color: prefs.color, width: prefs.penWidth, filled: prefs.filled } as const;
+        patchBoard((all) => [...all, { ...item, z: topZ(all) }]);
+        actions.addBoardItem.mutate(item);
+        setSelected(new Set([item.id]));
         return;
       }
     }
@@ -717,6 +874,11 @@ export const BoardPage = ({
         onDoubleClick={onDoubleClick}
       >
         <BoardWorld model={model} camera={camera} size={size} interaction={interaction}>
+          {liveShape !== null && (
+            <div className="board-item" style={{ left: liveShape.x, top: liveShape.y, zIndex: 1e6 }}>
+              <ShapeDrawing shape={{ id: 'drawing' as BoardItemId, ...liveShape, color: prefs.color, width: prefs.penWidth, filled: prefs.filled }} />
+            </div>
+          )}
           {liveStroke !== null && (
             <svg className={`board-stroke c-${prefs.color}`} width="1" height="1" aria-hidden="true" style={{ position: 'absolute', left: 0, top: 0, zIndex: 1e6 }}>
               <polyline className="stroke-line" points={liveStroke.join(' ')} strokeWidth={prefs.penWidth} />
@@ -767,7 +929,7 @@ export const BoardPage = ({
             {t.icon}
           </button>
         ))}
-        {(tool === 'pen' || tool === 'text' || textDraft !== null) && (
+        {(tool === 'pen' || tool === 'text' || isShapeTool(tool) || textDraft !== null) && (
           <>
             <span className="board-bar-gap" />
             {inkColors.map((c) => (
@@ -785,12 +947,29 @@ export const BoardPage = ({
               />
             ))}
             <span className="board-bar-gap" />
-            {tool === 'pen'
-              ? PEN_WIDTHS.map((w) => (
-                  <button key={w} type="button" className="board-tool" aria-label={`Line ${w}`} aria-pressed={prefs.penWidth === w} onClick={() => setPrefs({ penWidth: w })}>
-                    <span className="board-width" style={{ height: w }} />
-                  </button>
-                ))
+            {tool === 'pen' || isShapeTool(tool)
+              ? [
+                  ...PEN_WIDTHS.map((w) => (
+                    <button key={w} type="button" className="board-tool" aria-label={`Line ${w}`} aria-pressed={prefs.penWidth === w} onClick={() => setPrefs({ penWidth: w })}>
+                      <span className="board-width" style={{ height: w }} />
+                    </button>
+                  )),
+                  ...(isShapeTool(tool) && isBoxed(tool)
+                    ? [
+                        <button
+                          key="fill"
+                          type="button"
+                          className="board-tool"
+                          aria-label="Fill"
+                          title="Tint the inside"
+                          aria-pressed={prefs.filled}
+                          onClick={() => setPrefs({ filled: !prefs.filled })}
+                        >
+                          <PaintBucket size={15} />
+                        </button>,
+                      ]
+                    : []),
+                ]
               : textSizeSchema.options.map((s) => (
                   <button
                     key={s}

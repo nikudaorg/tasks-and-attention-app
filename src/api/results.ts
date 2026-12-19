@@ -26,8 +26,10 @@ export const describeError = (error: ServiceError): string => {
       return 'That is no longer on the board.';
     case 'boardItemExists':
       return `Board item ${error.id} already exists.`;
-    case 'notACard':
-      return 'Only task cards can be resized.';
+    case 'notResizable':
+      return 'Only task cards and shapes can be resized.';
+    case 'sizeOutOfRange':
+      return 'That size is too small or too large.';
     case 'notText':
       return 'Only text on the board can be edited as text.';
     case 'notWaiting':

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { z } from 'zod';
 import {
   after,
+  boardItemSchema,
   CARD_DEFAULT,
   cardIdOf,
   deriveStatus,
@@ -33,8 +34,9 @@ import type {
   createBoardTaskInput,
   editBoardTextInput,
   moveBoardItemsInput,
+  pasteBoardItemsInput,
   placeTaskInput,
-  resizeCardInput,
+  resizeBoardItemInput,
   addNextStepInput,
   completeThenAddInput,
   createListInput,
@@ -116,6 +118,8 @@ const describeItem = (draft: Draft, item: BoardItem): string => {
       return quote(item.text.length > 40 ? `${item.text.slice(0, 40)}…` : item.text);
     case 'stroke':
       return 'a drawing';
+    case 'shape':
+      return `${item.shape === 'arrow' || item.shape === 'ellipse' ? 'an' : 'a'} ${item.shape}`;
   }
 };
 
@@ -203,6 +207,21 @@ export const createService = (store: Store, clock: () => Date) => {
         : { ...existing, x, y, z: topZ(draft) };
     draft.boardItems.set(id, card);
     return { card, moved: existing !== undefined };
+  };
+
+  /** A new task like `task`: same title, notes, list, blockers, star and time. A copy of a finished task starts out open. */
+  const copyTask = (draft: Draft, task: Task): Task => {
+    const at = now();
+    const copy: Task = {
+      ...task,
+      id: randomUUID() as TaskId,
+      state: isSettled(task.state.kind) ? { kind: 'open' } : task.state,
+      blockedBy: task.blockedBy.filter((id) => draft.tasks.has(id)),
+      createdAt: at,
+      updatedAt: at,
+    };
+    draft.tasks.set(copy.id, copy);
+    return copy;
   };
 
   const views = (snapshot: Snapshot): readonly TaskView[] =>
@@ -439,7 +458,30 @@ export const createService = (store: Store, clock: () => Date) => {
         if (draft.boardItems.has(input.id)) return abort({ kind: 'boardItemExists', id: input.id } as const);
         const item: BoardItem = { ...input, z: topZ(draft) };
         draft.boardItems.set(item.id, item);
-        return commit(item.kind === 'stroke' ? 'Drew on the board' : `Wrote ${describeItem(draft, item)} on the board`, item);
+        return commit(item.kind === 'text' ? `Wrote ${describeItem(draft, item)} on the board` : `Drew ${describeItem(draft, item)} on the board`, item);
+      }),
+
+    /** Pastes copied board items as one change. Pasting a card whose task is already on the board copies the task. */
+    pasteBoardItems: (source: ChangeSource, input: z.infer<typeof pasteBoardItemsInput>) =>
+      store.transact(source, (draft) => {
+        const pasted: BoardItem[] = [];
+        for (const item of input.items) {
+          if (item.kind === 'card') {
+            const found = getTask(draft, item.taskId);
+            if (found.kind === 'abort') return found;
+            const task = draft.boardItems.has(cardIdOf(item.taskId)) ? copyTask(draft, found.task) : found.task;
+            const id = cardIdOf(task.id);
+            const card: BoardItem = { ...item, id, taskId: task.id, z: topZ(draft) };
+            draft.boardItems.set(id, card);
+            pasted.push(card);
+          } else {
+            if (draft.boardItems.has(item.id)) return abort({ kind: 'boardItemExists', id: item.id } as const);
+            const placed: BoardItem = { ...item, z: topZ(draft) };
+            draft.boardItems.set(placed.id, placed);
+            pasted.push(placed);
+          }
+        }
+        return commit(`Pasted ${describeItems(draft, pasted)} on the board`, pasted);
       }),
 
     moveBoardItems: (source: ChangeSource, input: z.infer<typeof moveBoardItemsInput>) =>
@@ -455,14 +497,15 @@ export const createService = (store: Store, clock: () => Date) => {
         return commit(`Moved ${describeItems(draft, moved)} on the board`, moved);
       }),
 
-    resizeCard: (source: ChangeSource, input: z.infer<typeof resizeCardInput>) =>
+    resizeBoardItem: (source: ChangeSource, input: z.infer<typeof resizeBoardItemInput>) =>
       store.transact(source, (draft) => {
         const found = getItem(draft, input.id);
         if (found.kind === 'abort') return found;
-        if (found.item.kind !== 'card') return abort({ kind: 'notACard', id: input.id } as const);
-        const card: BoardItem = { ...found.item, w: input.w, h: input.h };
-        draft.boardItems.set(card.id, card);
-        return commit(`Resized ${describeItem(draft, card)} on the board`, card);
+        if (found.item.kind !== 'card' && found.item.kind !== 'shape') return abort({ kind: 'notResizable', id: input.id } as const);
+        const resized = boardItemSchema.safeParse({ ...found.item, w: input.w, h: input.h });
+        if (!resized.success) return abort({ kind: 'sizeOutOfRange', id: input.id } as const);
+        draft.boardItems.set(resized.data.id, resized.data);
+        return commit(`Resized ${describeItem(draft, resized.data)} on the board`, resized.data);
       }),
 
     editBoardText: (source: ChangeSource, input: z.infer<typeof editBoardTextInput>) =>

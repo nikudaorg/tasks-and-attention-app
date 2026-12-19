@@ -106,6 +106,8 @@ export const itemBounds = (item: BoardItem): Rect => {
       const px = TEXT_PX[item.size];
       return { x: item.x, y: item.y, w: Math.max(...lines.map((l) => l.length)) * px * 0.55, h: lines.length * px * 1.3 };
     }
+    case 'shape':
+      return { x: item.x + Math.min(0, item.w), y: item.y + Math.min(0, item.h), w: Math.abs(item.w), h: Math.abs(item.h) };
     case 'stroke': {
       const xs = item.points.filter((_, i) => i % 2 === 0);
       const ys = item.points.filter((_, i) => i % 2 === 1);
