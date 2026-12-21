@@ -1,4 +1,4 @@
-import { ArrowUpRight, CalendarClock, Circle, Diamond, Eraser, Hand, Menu, Minus, MousePointer2, PaintBucket, Pencil, Plus, Scan, Slash, Square, SquarePlus, Trash2, Type } from 'lucide-react';
+import { ArrowUpRight, CalendarClock, Circle, Diamond, Eraser, Hand, ListPlus, Menu, Minus, MousePointer2, PaintBucket, Pencil, Plus, Scan, Slash, Square, SquarePlus, Trash2, Type } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { z } from 'zod';
 import {
@@ -19,10 +19,12 @@ import {
   type TaskId,
 } from '../domain/index.ts';
 import type { TaskView } from '../service/index.ts';
-import { patchBoard, useActions } from './actions.tsx';
-import { BoardWorld, paperStyle, ShapeDrawing, type BoardInteraction } from './BoardCanvas.tsx';
+import { patchBoard, placeOnBoard, useActions } from './actions.tsx';
+import { BoardWorld, CardShadow, cardSize, paperStyle, ShapeDrawing, type BoardInteraction } from './BoardCanvas.tsx';
+import { BoardFind } from './BoardFind.tsx';
 import {
   cameraStore,
+  cardAround,
   fitting,
   itemBounds,
   storedJson,
@@ -345,6 +347,9 @@ export const BoardPage = ({
   const [confirmingSelection, setConfirmingSelection] = useState(false);
   const [editing, setEditing] = useState<{ id: TaskId; focus: EditorFocus } | null>(null);
   const [spaceHeld, setSpaceHeld] = useState(false);
+  const [finding, setFinding] = useState(false);
+  /** A task picked to go on the board, following the pointer until a click puts it down. */
+  const [placing, setPlacing] = useState<{ readonly id: TaskId; readonly pointer: Point | null } | null>(null);
   const gesture = useRef<Gesture | null>(null);
   const pointers = useRef(new Map<number, Point>());
   const pinchStart = useRef<{ distance: number; mid: Point; camera: typeof camera } | null>(null);
@@ -417,8 +422,27 @@ export const BoardPage = ({
     setNewTaskAt(at);
   };
 
+  const find = () => {
+    setPlacing(null);
+    setNewTaskAt(null);
+    setFinding(true);
+  };
+
+  const placingView = placing === null ? undefined : model.byId.get(placing.id);
+  /** Where the task being placed would land: under the pointer, or in the middle when the pointer is elsewhere. */
+  const placingAt = (view: TaskView, pointer: Point | null): Point =>
+    cardAround(world(pointer ?? { x: size.width / 2, y: size.height / 2 }), cardSize(model, view).w);
+
+  const putDown = (pointer: Point | null) => {
+    if (placingView === undefined) return setPlacing(null);
+    placeOnBoard(actions, placingView.task.id, placingAt(placingView, pointer));
+    setSelected(new Set([cardIdOf(placingView.task.id)]));
+    setPlacing(null);
+  };
+
   const toolKey = (next: Tool) => () => {
     setTool(next);
+    setPlacing(null);
     if (next === 'task') startNewTask(world(lastPointer.current ?? { x: size.width / 2 - CARD_DEFAULT.w / 2, y: size.height / 2 }));
   };
 
@@ -442,9 +466,11 @@ export const BoardPage = ({
     boardArrow: toolKey('arrow'),
     boardLine: toolKey('line'),
     boardFit: fit,
+    boardFind: find,
     boardSelectAll: () => setSelected(new Set(items.map((i) => i.id))),
     boardRemove: removeSelection,
     boardOpen: () => {
+      if (placing !== null) return putDown(placing.pointer);
       const [card] = selectedCards();
       if (card !== undefined) open(card.taskId);
     },
@@ -458,7 +484,8 @@ export const BoardPage = ({
       }
     },
     boardEscape: () => {
-      if (confirmingSelection || confirmingRemove !== null) {
+      if (placing !== null) setPlacing(null);
+      else if (confirmingSelection || confirmingRemove !== null) {
         setConfirmingSelection(false);
         setConfirmingRemove(null);
       } else if (tool !== 'select') setTool('select');
@@ -623,6 +650,11 @@ export const BoardPage = ({
       return;
     }
 
+    if (placing !== null && e.button === 0) {
+      putDown(screen);
+      e.preventDefault();
+      return;
+    }
     const at = world(screen);
     const current = cameraStore.get();
     if (e.button === 1 || tool === 'hand' || spaceHeld) {
@@ -688,6 +720,7 @@ export const BoardPage = ({
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const screen = local(e);
     lastPointer.current = screen;
+    if (placing !== null && e.pointerType !== 'touch') setPlacing({ ...placing, pointer: screen });
     if (!pointers.current.has(e.pointerId)) return;
     pointers.current.set(e.pointerId, screen);
     const g = gesture.current;
@@ -837,8 +870,7 @@ export const BoardPage = ({
     if (item?.kind === 'card') return open(item.taskId);
     if (item?.kind === 'text') return setTextDraft({ id: item.id, at: { x: item.x, y: item.y }, text: item.text, size: item.size, color: item.color });
     if (item === undefined) {
-      const at = world(local(e));
-      startNewTask({ x: at.x - CARD_DEFAULT.w / 2, y: at.y - 20 });
+      startNewTask(cardAround(world(local(e)), CARD_DEFAULT.w));
     }
   };
 
@@ -856,7 +888,7 @@ export const BoardPage = ({
 
   const editingView = editing === null ? undefined : model.byId.get(editing.id);
   const unfinishedSelected = confirmingSelection ? unfinishedIn(selected) : 0;
-  const cursor = spaceHeld || tool === 'hand' ? 'grab' : tool === 'select' ? 'default' : tool === 'text' ? 'text' : 'crosshair';
+  const cursor = placing !== null ? 'copy' : spaceHeld || tool === 'hand' ? 'grab' : tool === 'select' ? 'default' : tool === 'text' ? 'text' : 'crosshair';
 
   return (
     <div className="board-page">
@@ -870,10 +902,12 @@ export const BoardPage = ({
         onPointerCancel={onPointerUp}
         onPointerLeave={() => {
           lastPointer.current = null;
+          if (placing !== null) setPlacing({ ...placing, pointer: null });
         }}
         onDoubleClick={onDoubleClick}
       >
-        <BoardWorld model={model} camera={camera} size={size} interaction={interaction}>
+        <BoardWorld model={model} camera={camera} size={size} interaction={interaction} lifted={placingView === undefined ? null : cardIdOf(placingView.task.id)}>
+          {placingView !== undefined && placing !== null && <CardShadow view={placingView} model={model} at={placingAt(placingView, placing.pointer)} />}
           {liveShape !== null && (
             <div className="board-item" style={{ left: liveShape.x, top: liveShape.y, zIndex: 1e6 }}>
               <ShapeDrawing shape={{ id: 'drawing' as BoardItemId, ...liveShape, color: prefs.color, width: prefs.penWidth, filled: prefs.filled }} />
@@ -929,6 +963,16 @@ export const BoardPage = ({
             {t.icon}
           </button>
         ))}
+        <button
+          type="button"
+          className="board-tool board-find-button"
+          aria-pressed={finding || placing !== null}
+          aria-label="Put an existing task on the board"
+          title={`Put an existing task on the board (${hint('boardFind')})`}
+          onClick={() => (finding ? setFinding(false) : find())}
+        >
+          <ListPlus size={16} />
+        </button>
         {(tool === 'pen' || tool === 'text' || isShapeTool(tool) || textDraft !== null) && (
           <>
             <span className="board-bar-gap" />
@@ -1027,6 +1071,29 @@ export const BoardPage = ({
         <div className="board-empty">
           <strong>An empty board</strong>
           <span>Double-click anywhere to add a task, or press <kbd>N</kbd>. While you drag a task in any list, this board shows up in the corner: drop it there.</span>
+        </div>
+      )}
+
+      {finding && (
+        <BoardFind
+          model={model}
+          onClose={() => setFinding(false)}
+          onPick={(id) => {
+            setFinding(false);
+            setTool('select');
+            setPlacing({ id, pointer: lastPointer.current });
+          }}
+        />
+      )}
+
+      {placingView !== undefined && (
+        <div className="board-bar board-confirm" role="status">
+          <span>
+            Click where “{placingView.task.title}” goes. <kbd>↵</kbd> puts it down where it is, <kbd>Esc</kbd> cancels.
+          </span>
+          <button type="button" className="link-button" onClick={() => setPlacing(null)}>
+            Cancel
+          </button>
         </div>
       )}
 

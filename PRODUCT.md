@@ -31,7 +31,7 @@ Self-hosted single-user Node server with SQLite, protected by one API token. The
 - Blocked is derived: an open task with any blocker that is neither done nor archived. Cycles are rejected.
 - Functional lists: a task belongs to at most one list, and is shown nested under it.
 - Focus: a star that pins a task to the Focus view, as in Nirvana.
-- Board: one endless canvas holding task cards (at most one per task), free text, shapes and pen drawings. Copy and paste work on any selection; a pasted card copies its task only when the task is still on the board. Cards of finished tasks stay, crossed out, until taken off. Taking an unfinished task off asks first; taking a card off never touches the task. The view is kept per device.
+- Board: one endless canvas holding task cards (at most one per task), free text, shapes and pen drawings. Existing tasks are found by title or notes and placed with a click, or dropped from any list view onto the board in the corner, landing exactly where their shadow showed. Copy and paste work on any selection; a pasted card copies its task only when the task is still on the board. Cards of finished tasks stay, crossed out, until taken off. Taking an unfinished task off asks first; taking a card off never touches the task. The view is kept per device.
 - History: every mutation is recorded with its source (ui, agent, restore). Restoring to a point appends a new change.
 - Undecided: due dates, recurring tasks, multiple users. Not in v1.
 

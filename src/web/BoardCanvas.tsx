@@ -1,6 +1,6 @@
 import { Maximize2, Star, X } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { homeView, isSettled, type BoardItem, type BoardItemId, type Card } from '../domain/index.ts';
+import { CARD_DEFAULT, cardIdOf, homeView, isSettled, type BoardItem, type BoardItemId, type Card } from '../domain/index.ts';
 
 type Shape = Extract<BoardItem, { kind: 'shape' }>;
 import type { TaskView } from '../service/index.ts';
@@ -179,12 +179,15 @@ export const BoardWorld = ({
   camera,
   size,
   interaction,
+  lifted = null,
   children,
 }: {
   model: Model;
   camera: Camera;
   size: Size;
   interaction: BoardInteraction | null;
+  /** A card being carried somewhere else: it stays faint where it is until it lands. */
+  lifted?: BoardItemId | null;
   /** More to draw in board coordinates, above the items. */
   children?: ReactNode;
 }) => (
@@ -201,7 +204,7 @@ export const BoardWorld = ({
       return (
         <div
           key={item.id}
-          className={`board-item is-${item.kind}${selected ? ' is-selected' : ''}`}
+          className={`board-item is-${item.kind}${selected ? ' is-selected' : ''}${item.id === lifted ? ' is-lifted' : ''}`}
           data-item-id={item.id}
           data-hit={item.kind === 'stroke' || item.kind === 'shape' ? undefined : item.id}
           style={{ left: item.x + by.x, top: item.y + by.y, zIndex: item.z }}
@@ -216,6 +219,23 @@ export const BoardWorld = ({
     {children}
   </div>
 );
+
+/** The size a task's card has on the board, or will have when it is put there. */
+export const cardSize = (model: Model, view: TaskView): { readonly w: number; readonly h: number } => {
+  const card = model.board.find((i) => i.id === cardIdOf(view.task.id));
+  return card?.kind === 'card' ? card : CARD_DEFAULT;
+};
+
+/** A task held over the board, drawn where it will land when let go. */
+export const CardShadow = ({ view, model, at }: { view: TaskView; model: Model; at: Point }) => {
+  const size = cardSize(model, view);
+  const card: Card = { id: cardIdOf(view.task.id), kind: 'card', taskId: view.task.id, x: at.x, y: at.y, z: 0, ...size };
+  return (
+    <div className="board-item is-card is-shadow" style={{ left: at.x, top: at.y, zIndex: 1e6 }} aria-hidden="true">
+      <TaskCard card={card} view={view} model={model} size={size} interaction={null} />
+    </div>
+  );
+};
 
 /** Cards grow from their bottom right corner; a shape from its far corner, which for a line is where it ends. */
 const ResizeHandle = ({ item, resizing }: { item: Card | Shape; resizing: BoardInteraction['resizing'] }) => {

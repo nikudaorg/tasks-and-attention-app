@@ -1,11 +1,24 @@
 import { useMutation } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import type { BoardItem } from '../domain/index.ts';
+import { CARD_DEFAULT, cardIdOf, type BoardItem, type TaskId } from '../domain/index.ts';
 import { invalidateAll, isUnauthorized, queryClient, trpc } from './client.ts';
 
 /** Shows a board change right away; the server's answer replaces it when the data is next fetched. */
 export const patchBoard = (update: (items: readonly BoardItem[]) => readonly BoardItem[]): void => {
   queryClient.setQueryData(trpc.state.queryKey(), (old) => (old === undefined ? old : { ...old, board: [...update(old.board)] }));
+};
+
+/** Puts a task's card at `at` (its top left corner), or moves it there when it is on the board already, on top of the rest. */
+export const placeOnBoard = (actions: Actions, taskId: TaskId, at: { readonly x: number; readonly y: number }): void => {
+  const place = { taskId, x: Math.round(at.x), y: Math.round(at.y) };
+  const id = cardIdOf(taskId);
+  patchBoard((all) => {
+    const z = Math.max(0, ...all.map((i) => i.z)) + 1;
+    return all.some((i) => i.id === id)
+      ? all.map((i) => (i.id === id ? { ...i, x: place.x, y: place.y, z } : i))
+      : [...all, { id, kind: 'card', taskId, x: place.x, y: place.y, z, ...CARD_DEFAULT }];
+  });
+  actions.placeTask.mutate(place);
 };
 
 type Toast = { readonly id: number; readonly tone: 'info' | 'error'; readonly text: string };

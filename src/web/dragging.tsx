@@ -13,13 +13,11 @@ import {
   type Modifier,
 } from '@dnd-kit/core';
 import { useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { CARD_DEFAULT, cardIdOf, type ListId, type TaskId } from '../domain/index.ts';
+import { cardIdOf, type ListId, type TaskId } from '../domain/index.ts';
 import type { TaskView } from '../service/index.ts';
-import { patchBoard, useActions, useToast } from './actions.tsx';
-import { BoardWorld, paperStyle } from './BoardCanvas.tsx';
-import { cameraStore, scaledTo, toWorld, useCamera, useSize, type Point } from './boardView.ts';
-
-const cameraNow = cameraStore.get;
+import { placeOnBoard, useActions, useToast } from './actions.tsx';
+import { BoardWorld, CardShadow, cardSize, paperStyle } from './BoardCanvas.tsx';
+import { cameraStore, cardAround, scaledTo, toWorld, useCamera, useSize, type Point } from './boardView.ts';
 import type { Model } from './model.ts';
 
 /** What a drop place does: puts the task in this list. `null`: takes it out of its list. */
@@ -110,27 +108,57 @@ const DropTray = ({ model }: { model: Model }) => {
  * The board, small in the corner while a task is dragged. Over it, it grows to nearly the whole screen,
  * so the task can be dropped in just the right place; leaving it shrinks it back.
  */
-const BoardDrop = ({ model, grown, zone }: { model: Model; grown: boolean; zone: RefObject<HTMLDivElement | null> }) => {
+const BoardDrop = ({ model, pointer, zone }: { model: Model; pointer: Point | null; zone: RefObject<HTMLDivElement | null> }) => {
   const dragged = useDraggedTask(model);
-  return dragged === undefined ? null : <BoardDropView model={model} dragged={dragged} grown={grown} zone={zone} />;
+  return dragged === undefined ? null : <BoardDropView model={model} dragged={dragged} pointer={pointer} zone={zone} />;
 };
 
-const BoardDropView = ({ model, dragged, grown, zone }: { model: Model; dragged: TaskView; grown: boolean; zone: RefObject<HTMLDivElement | null> }) => {
+const screen = () => ({ width: window.innerWidth, height: window.innerHeight });
+
+/**
+ * Where on the board a card of width `w` lands when let go with the pointer at `client` over the board in the
+ * corner. Its shadow is drawn there too, so it lands exactly where it was seen.
+ */
+const landing = (zone: HTMLElement, client: Point, w: number): Point => {
+  const rect = zone.getBoundingClientRect();
+  const size = { width: zone.clientWidth, height: zone.clientHeight };
+  const camera = scaledTo(cameraStore.get(), screen(), size);
+  return cardAround(toWorld(camera, size, { x: client.x - rect.left - zone.clientLeft, y: client.y - rect.top - zone.clientTop }), w);
+};
+
+const BoardDropView = ({
+  model,
+  dragged,
+  pointer,
+  zone,
+}: {
+  model: Model;
+  dragged: TaskView;
+  /** Where the pointer is while it is over the board; `null` while it is elsewhere and the board is small. */
+  pointer: Point | null;
+  zone: RefObject<HTMLDivElement | null>;
+}) => {
   const camera = useCamera();
   const size = useSize(zone);
-  const view = scaledTo(camera, { width: window.innerWidth, height: window.innerHeight }, size);
-  const onBoard = model.board.some((i) => i.id === cardIdOf(dragged.task.id));
+  const view = scaledTo(camera, screen(), size);
+  const id = cardIdOf(dragged.task.id);
+  const onBoard = model.board.some((i) => i.id === id);
+  const grown = pointer !== null;
+  const at = pointer === null || zone.current === null ? null : landing(zone.current, pointer, cardSize(model, dragged).w);
   return (
     <div ref={zone} className={`board-drop${grown ? ' is-grown' : ''}`} style={paperStyle(view, size)} aria-hidden="true" inert>
-      <BoardWorld model={model} camera={view} size={size} interaction={null} />
+      <BoardWorld model={model} camera={view} size={size} interaction={null} lifted={at === null ? null : id}>
+        {at !== null && <CardShadow view={dragged} model={model} at={at} />}
+      </BoardWorld>
       <span className="board-drop-label">{grown ? (onBoard ? 'Drop to move it here' : 'Drop to put it on the board') : 'Board'}</span>
     </div>
   );
 };
 
-const DraggedTask = ({ model }: { model: Model }) => {
+/** Over the board the task is drawn as its card, where it will land, instead of following the pointer as a label. */
+const DraggedTask = ({ model, overBoard }: { model: Model; overBoard: boolean }) => {
   const dragged = useDraggedTask(model);
-  return dragged === undefined ? null : <div className="drag-card">{dragged.task.title}</div>;
+  return dragged === undefined || overBoard ? null : <div className="drag-card">{dragged.task.title}</div>;
 };
 
 /** Lets tasks be dragged between lists. Touch drags start with a long press, so scrolling still works. */
@@ -138,7 +166,8 @@ export const ListDragging = ({ model, children }: { model: Model; children: Reac
   const actions = useActions();
   const toast = useToast();
   const board = useRef<HTMLDivElement>(null);
-  const [overBoard, setOverBoard] = useState(false);
+  /** The pointer, while it is over the board in the corner. */
+  const [overBoard, setOverBoard] = useState<Point | null>(null);
   const pointer = useRef<Point | null>(null);
   const collisions = useMemo(() => underPointer(board), []);
   const sensors = useSensors(
@@ -151,33 +180,18 @@ export const ListDragging = ({ model, children }: { model: Model; children: Reac
       collisionDetection={collisions}
       onDragMove={({ activatorEvent, delta }) => {
         pointer.current = pointerOf(activatorEvent, delta);
-        const inside = pointer.current !== null && isInside(board.current, pointer.current);
-        if (inside !== overBoard) setOverBoard(inside);
-      }}
-      onDragCancel={() => setOverBoard(false)}
-      onDragEnd={({ active, over }) => {
-        setOverBoard(false);
         const at = pointer.current;
-        const zone = board.current?.getBoundingClientRect();
-        if (overBoard && at !== null && zone !== undefined) {
+        setOverBoard(at !== null && isInside(board.current, at) ? at : null);
+      }}
+      onDragCancel={() => setOverBoard(null)}
+      onDragEnd={({ active, over }) => {
+        setOverBoard(null);
+        const at = pointer.current;
+        const zone = board.current;
+        if (overBoard !== null && at !== null && zone !== null) {
           const view = model.byId.get(active.id as TaskId);
           if (view === undefined) return;
-          // The dragged card hangs just right of the pointer, so that is where it lands.
-          const size = { width: zone.width, height: zone.height };
-          const p = toWorld(scaledTo(cameraNow(), { width: window.innerWidth, height: window.innerHeight }, size), size, {
-            x: at.x - zone.left + 12,
-            y: at.y - zone.top + 8,
-          });
-          const place = { taskId: view.task.id, x: Math.round(p.x), y: Math.round(p.y) };
-          const id = cardIdOf(view.task.id);
-          patchBoard((all) => {
-            const z = Math.max(0, ...all.map((i) => i.z)) + 1;
-            const existing = all.find((i) => i.id === id);
-            return existing === undefined
-              ? [...all, { id, kind: 'card', taskId: view.task.id, x: place.x, y: place.y, z, ...CARD_DEFAULT }]
-              : all.map((i) => (i.id === id ? { ...i, x: place.x, y: place.y, z } : i));
-          });
-          actions.placeTask.mutate(place);
+          placeOnBoard(actions, view.task.id, landing(zone, at, cardSize(model, view).w));
           toast('info', `Put “${view.task.title}” on the board.`);
           return;
         }
@@ -189,9 +203,9 @@ export const ListDragging = ({ model, children }: { model: Model; children: Reac
     >
       {children}
       <DropTray model={model} />
-      <BoardDrop model={model} grown={overBoard} zone={board} />
+      <BoardDrop model={model} pointer={overBoard} zone={board} />
       <DragOverlay dropAnimation={null} modifiers={[besidePointer]}>
-        <DraggedTask model={model} />
+        <DraggedTask model={model} overBoard={overBoard !== null} />
       </DragOverlay>
     </DndContext>
   );

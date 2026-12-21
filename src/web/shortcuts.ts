@@ -47,6 +47,7 @@ export const shortcuts = [
   { id: 'boardSelect', group: 'Board', keys: ['v'], label: 'Select and move things' },
   { id: 'boardHand', group: 'Board', keys: ['h'], label: 'Move around (or hold Space, or scroll)' },
   { id: 'boardTask', group: 'Board', keys: ['n'], label: 'New task where the pointer is (or double-click)' },
+  { id: 'boardFind', group: 'Board', keys: ['f', '/'], label: 'Put an existing task on the board: find it by title or notes, then click where it goes' },
   { id: 'boardText', group: 'Board', keys: ['t'], label: 'Write text' },
   { id: 'boardRectangle', group: 'Board', keys: ['r'], label: 'Rectangle' },
   { id: 'boardDiamond', group: 'Board', keys: ['d'], label: 'Diamond' },

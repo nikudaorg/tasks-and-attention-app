@@ -94,6 +94,12 @@ export const scaledTo = (camera: Camera, full: Size, size: Size): Camera => ({
   zoom: camera.zoom * Math.min(size.width / full.width, size.height / full.height),
 });
 
+/**
+ * Where a card goes when it is held at `pointer`: hanging from the pointer by the middle of its top edge,
+ * so the title is just under it. Placing a task and dropping one dragged from a list both use this.
+ */
+export const cardAround = (pointer: Point, w: number): Point => ({ x: Math.round(pointer.x - w / 2), y: Math.round(pointer.y - 20) });
+
 /** Text has no stored size, so its box is estimated from its lines. */
 export const TEXT_PX = { s: 16, m: 24, l: 40 } as const;
 
